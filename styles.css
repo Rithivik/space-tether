@@ -345,6 +345,49 @@ body {
   color: var(--text-muted);
 }
 
+.level-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(7, 14, 30, 0.62);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.level-pill {
+  appearance: none;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: color var(--transition-fast), background-color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.level-pill:hover {
+  color: var(--text-primary);
+}
+
+.level-pill.is-selected {
+  color: #e0f2fe;
+  background: rgba(56, 189, 248, 0.18);
+  border-color: rgba(56, 189, 248, 0.5);
+}
+
+.level-pill:focus-visible {
+  outline: 2px solid var(--accent-cyan-bright);
+  outline-offset: 2px;
+}
+
 /* Instructions Modal */
 .modal {
   position: fixed;
@@ -790,6 +833,47 @@ body {
   gap: 8px;
 }
 
+.hud__level-switch {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.hud__mini-btn {
+  appearance: none;
+  padding: 5px 9px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: color var(--transition-fast), background-color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.hud__mini-btn:hover {
+  color: var(--text-primary);
+}
+
+.hud__mini-btn.is-active {
+  color: #e0f2fe;
+  background: rgba(56, 189, 248, 0.2);
+  border-color: rgba(56, 189, 248, 0.45);
+}
+
+.hud__mini-btn:focus-visible {
+  outline: 2px solid var(--accent-cyan-bright);
+  outline-offset: 2px;
+}
+
 /* Training Orbit 7-Objective Checklist */
 .training-bar {
   display: inline-flex;
@@ -807,6 +891,10 @@ body {
   -webkit-backdrop-filter: blur(10px);
   box-shadow: 0 8px 20px rgba(2, 6, 23, 0.34);
   pointer-events: none;
+}
+
+.training-bar[hidden] {
+  display: none;
 }
 
 .training-step {
@@ -940,6 +1028,17 @@ body {
 .level-banner__sub {
   font-size: 0.82rem;
   color: var(--text-secondary);
+}
+
+.level-banner__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.level-banner__actions .btn--compact[hidden] {
+  display: none;
 }
 
 @keyframes criticalPulse {

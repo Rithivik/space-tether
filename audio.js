@@ -235,6 +235,16 @@
       this._playTone({ freqStart: 440, freqEnd: 554.37, duration: 0.085, type: "sine", volume: 0.1, delay: 0 });
       this._playTone({ freqStart: 659.25, freqEnd: 880, duration: 0.14, type: "triangle", volume: 0.1, delay: 0.07 });
     }
+
+    playHit() {
+      this._playTone({ freqStart: 150, freqEnd: 54, duration: 0.22, type: "sawtooth", volume: 0.14, delay: 0 });
+      this._playTone({ freqStart: 95, freqEnd: 42, duration: 0.2, type: "triangle", volume: 0.16, delay: 0.03 });
+    }
+
+    playRepair() {
+      this._playTone({ freqStart: 392, freqEnd: 523.25, duration: 0.11, type: "triangle", volume: 0.12, delay: 0 });
+      this._playTone({ freqStart: 523.25, freqEnd: 783.99, duration: 0.14, type: "sine", volume: 0.12, delay: 0.08 });
+    }
   }
 
   global.SoundManager = SoundManager;

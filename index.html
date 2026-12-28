@@ -144,6 +144,15 @@
         </section>
 
         <p class="tagline">Latch. Swing. Survive the orbit.</p>
+
+        <div class="level-select" role="group" aria-label="Choose starting level">
+          <button id="btn-select-l1" class="level-pill is-selected" type="button" aria-pressed="true">
+            L1: Training Orbit
+          </button>
+          <button id="btn-select-l2" class="level-pill" type="button" aria-pressed="false">
+            L2: Debris Field
+          </button>
+        </div>
       </div>
     </section>
 
@@ -263,6 +272,10 @@
         </div>
 
         <div class="hud__actions">
+          <div class="hud__level-switch" role="group" aria-label="Switch level">
+            <button id="btn-hud-l1" class="hud__mini-btn is-active" type="button" aria-pressed="true" title="Level 1: Training Orbit">L1</button>
+            <button id="btn-hud-l2" class="hud__mini-btn" type="button" aria-pressed="false" title="Level 2: Debris Field">L2</button>
+          </div>
           <button id="btn-reset" class="hud__btn" type="button" aria-label="Reset level">
             <span>Reset</span>
           </button>
@@ -309,6 +322,29 @@
           <span>Dock</span>
         </span>
       </nav>
+
+      <!-- Objective checklist for Level 2: Debris Field -->
+      <nav id="debris-bar" class="training-bar" aria-label="Level 2 Objectives" hidden>
+        <span id="l2-cross" class="training-step is-active">
+          <span class="training-step__check" aria-hidden="true">1</span>
+          <span>Cross Debris</span>
+        </span>
+        <span class="training-sep" aria-hidden="true">&rsaquo;</span>
+        <span id="l2-repair-item" class="training-step">
+          <span class="training-step__check" aria-hidden="true">2</span>
+          <span>Repair Kit</span>
+        </span>
+        <span class="training-sep" aria-hidden="true">&rsaquo;</span>
+        <span id="l2-shuttle" class="training-step">
+          <span class="training-step__check" aria-hidden="true">3</span>
+          <span>Damaged Shuttle</span>
+        </span>
+        <span class="training-sep" aria-hidden="true">&rsaquo;</span>
+        <span id="l2-done" class="training-step">
+          <span class="training-step__check" aria-hidden="true">4</span>
+          <span>Repair Complete</span>
+        </span>
+      </nav>
       <!-- Non-blocking notice explaining why the astronaut returned to the latest checkpoint -->
       <div id="respawn-notice" class="respawn-notice" role="status" aria-live="polite" hidden>
         <div class="respawn-notice__body">
@@ -324,14 +360,17 @@
       </div>
       </div>
 
-      <!-- Lightweight non-blocking banner shown when Training Orbit is completed -->
+      <!-- Lightweight non-blocking banner shown when a level is completed -->
       <div id="level-complete-banner" class="level-banner" role="status" aria-live="polite" hidden>
         <div class="level-banner__content">
-          <span class="level-banner__badge">Mission Complete · 7/7 Objectives</span>
+          <span id="level-banner-badge" class="level-banner__badge">Mission Complete · 7/7 Objectives</span>
           <span id="level-banner-title" class="level-banner__title">Level 1: Training Orbit Cleared</span>
-          <span class="level-banner__sub">Moved, anchored, reeled in, swung, grabbed O<sub>2</sub> cell &amp; docked at the beacon.</span>
+          <span id="level-banner-sub" class="level-banner__sub">Moved, anchored, reeled in, swung, grabbed O<sub>2</sub> cell &amp; docked at the beacon.</span>
         </div>
-        <button id="btn-replay-level" class="btn btn--primary btn--compact" type="button">Replay</button>
+        <div class="level-banner__actions">
+          <button id="btn-replay-level" class="btn btn--secondary btn--compact" type="button">Replay</button>
+          <button id="btn-next-level" class="btn btn--primary btn--compact" type="button">Next Level</button>
+        </div>
       </div>
 
       <div class="game-hint">
