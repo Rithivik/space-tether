@@ -58,10 +58,14 @@
   const l2RepairItemEl = document.getElementById("l2-repair-item");
   const l2SecondAnchorEl = document.getElementById("l2-second-anchor");
   const l2ShuttleEl = document.getElementById("l2-shuttle");
-  const l3HubEl = document.getElementById("l3-hub");
+  const l3AnchorsEl = document.getElementById("l3-anchors");
+  const l3SafePathEl = document.getElementById("l3-safe-path");
   const l3CapsulesEl = document.getElementById("l3-capsules");
   const l3CapsulesLabelEl = document.getElementById("l3-capsules-label");
-  const l3DockEl = document.getElementById("l3-dock");
+  const l3NarrowEl = document.getElementById("l3-narrow");
+  const l3CheckpointEl = document.getElementById("l3-checkpoint");
+  const l3FinalSwingEl = document.getElementById("l3-final-swing");
+  const l3PilotEl = document.getElementById("l3-pilot");
   const l3RoutePctEl = document.getElementById("l3-route-pct");
   const checkpointLabelEl = document.getElementById("checkpoint-label");
   const respawnNotice = document.getElementById("respawn-notice");
@@ -224,13 +228,14 @@
       debris: [
         { id: "ld1", kind: "plate", cx: 0.16, cy: 0.66, ampX: 0, ampY: 0.08, speed: 1.05, phase: 0.2, r: 16, rotSpeed: 0.7 },
         { id: "ld2", kind: "panel", cx: 0.375, cy: 0.65, ampX: 0, ampY: 0.10, speed: 1.2, phase: 1.5, r: 18, rotSpeed: -0.6 },
-        { id: "ld3", kind: "girder", cx: 0.60, cy: 0.65, ampX: 0, ampY: 0.11, speed: 1.28, phase: 2.9, r: 17, rotSpeed: 0.55 },
+        { id: "ld3", kind: "girder", cx: 0.545, cy: 0.65, ampX: 0, ampY: 0.09, speed: 1.22, phase: 2.9, r: 16, rotSpeed: 0.55 },
         { id: "ld4", kind: "rock", cx: 0.815, cy: 0.62, ampX: 0, ampY: 0.10, speed: 1.15, phase: 0.9, r: 16, rotSpeed: 0.95 },
       ],
       hasBeacon: false,
       hasRouteBeacon: false,
       hasShuttle: false,
       hasFinalDock: true,
+      narrowApproach: { cx: 0.60, gapTopRatio: 0.31, gapBottomRatio: 0.65, halfW: 20 },
       repairItem: null,
     },
   };
@@ -260,10 +265,18 @@
   let usedAnchorIds = new Set();
   let hitDuringDebrisPass = false;
 
-  const l3Progress = {
-    reachedHub: false,
-    dockedFinal: false,
+  const l3Objectives = {
+    locateAnchors: false,
+    safePath: false,
+    twoCapsules: false,
+    narrowApproach: false,
+    activateCP: false,
+    finalSwing: false,
+    rescuePilot: false,
   };
+  let discoveredAnchorIds = new Set();
+  let narrowGate = { x: 0, halfW: 20, gapTop: 0, gapBottom: 0, active: false };
+  let strandedPilot = { x: 0, y: 0, active: false };
 
   let currentLevel = 1;
   let oxygenCells = [];
@@ -486,8 +499,26 @@
         y: finalPlat.y,
         active: true,
       };
+      strandedPilot = {
+        x: Math.round(finalPlat.x + finalPlat.w * 0.66),
+        y: finalPlat.y,
+        active: true,
+      };
     } else {
       finalDock = { x: 0, y: 0, active: false };
+      strandedPilot = { x: 0, y: 0, active: false };
+    }
+
+    if (cfg.narrowApproach) {
+      narrowGate = {
+        x: Math.round(worldWidth * cfg.narrowApproach.cx),
+        halfW: Math.round(cfg.narrowApproach.halfW * scale),
+        gapTop: Math.round(height * cfg.narrowApproach.gapTopRatio),
+        gapBottom: Math.round(height * cfg.narrowApproach.gapBottomRatio),
+        active: true,
+      };
+    } else {
+      narrowGate = { x: 0, halfW: 20, gapTop: 0, gapBottom: 0, active: false };
     }
 
     if (cfg.repairItem) {
@@ -576,6 +607,33 @@
     }
   }
 
+  function allPriorL3ObjectivesDone() {
+    return (
+      l3Objectives.locateAnchors &&
+      l3Objectives.safePath &&
+      l3Objectives.twoCapsules &&
+      l3Objectives.narrowApproach &&
+      l3Objectives.activateCP &&
+      l3Objectives.finalSwing
+    );
+  }
+
+  function markL3Objective(key, toastText, playChime = true) {
+    if (l3Objectives[key]) return;
+    l3Objectives[key] = true;
+    floatingTexts.push({
+      x: player.x,
+      y: player.y - player.h - 24,
+      text: toastText,
+      color: "#6ee7b7",
+      life: 0,
+      maxLife: 1.45,
+    });
+    if (playChime) {
+      sound.playPickup();
+    }
+  }
+
   function countCollectedRescues() {
     let total = 0;
     for (let i = 0; i < rescueItems.length; i++) {
@@ -612,6 +670,10 @@
     checkpoints.forEach((c) => {
       c.reached = c.order <= checkpointOrder;
     });
+
+    if (cp.order >= 2 && currentLevel === 3) {
+      markL3Objective("activateCP", `✓ CHECKPOINT ${cp.code}`, false);
+    }
 
     spawnBurstParticles(cp.x, cp.y - 22 * scale, 0, -1, 14, "52, 211, 153", 38, 125);
     rings.push({
@@ -789,8 +851,14 @@
     l2Objectives.repairKit = false;
     l2Objectives.secondAnchor = false;
     l2Objectives.dockedShuttle = false;
-    l3Progress.reachedHub = false;
-    l3Progress.dockedFinal = false;
+    l3Objectives.locateAnchors = false;
+    l3Objectives.safePath = false;
+    l3Objectives.twoCapsules = false;
+    l3Objectives.narrowApproach = false;
+    l3Objectives.activateCP = false;
+    l3Objectives.finalSwing = false;
+    l3Objectives.rescuePilot = false;
+    discoveredAnchorIds = new Set();
     usedAnchorIds = new Set();
     hitDuringDebrisPass = false;
     oxygenCells = [];
@@ -1035,23 +1103,43 @@
         hudObjectiveEl.classList.add("is-ready");
       }
     } else {
-      // Level 3: Final Rescue checklist & route progress
+      // Level 3: Final Rescue — 7 clear progressive objectives & route progress
       const pct = Math.max(0, Math.min(100, Math.round((player.x / Math.max(1, worldWidth - 110)) * 100)));
+      const capDoneCount = Math.min(2, collected);
       l3RoutePctEl.textContent = `Route ${pct}%`;
-      l3CapsulesLabelEl.textContent = `Capsules ${collected}/${total}`;
+      l3CapsulesLabelEl.textContent = `Capsules ${capDoneCount}/2`;
 
-      updateStepChip(l3HubEl, l3Progress.reachedHub, !l3Progress.reachedHub, "1");
-      updateStepChip(l3CapsulesEl, allCollected, l3Progress.reachedHub && !allCollected, "2");
-      updateStepChip(l3DockEl, l3Progress.dockedFinal, allCollected && !l3Progress.dockedFinal, "3");
+      updateStepChip(l3AnchorsEl, l3Objectives.locateAnchors, !l3Objectives.locateAnchors, "1");
+      updateStepChip(l3SafePathEl, l3Objectives.safePath, l3Objectives.locateAnchors && !l3Objectives.safePath, "2");
+      updateStepChip(l3CapsulesEl, l3Objectives.twoCapsules, l3Objectives.safePath && !l3Objectives.twoCapsules, "3");
+      updateStepChip(l3NarrowEl, l3Objectives.narrowApproach, l3Objectives.twoCapsules && !l3Objectives.narrowApproach, "4");
+      updateStepChip(l3CheckpointEl, l3Objectives.activateCP, l3Objectives.narrowApproach && !l3Objectives.activateCP, "5");
+      updateStepChip(l3FinalSwingEl, l3Objectives.finalSwing, l3Objectives.activateCP && !l3Objectives.finalSwing, "6");
+      updateStepChip(l3PilotEl, l3Objectives.rescuePilot, allPriorL3ObjectivesDone() && !l3Objectives.rescuePilot, "7");
 
       if (levelComplete) {
-        hudObjectiveEl.textContent = "Final Rescue complete — all capsules docked!";
+        hudObjectiveEl.textContent = "All 7 objectives complete — pilot rescued!";
         hudObjectiveEl.classList.add("is-ready");
-      } else if (!allCollected) {
-        hudObjectiveEl.textContent = `Rescue all capsules (${collected}/${total}) & reach DOCKING BAY`;
+      } else if (!l3Objectives.locateAnchors) {
+        hudObjectiveEl.textContent = `1/7 · Locate route anchors (${discoveredAnchorIds.size}/2)`;
+        hudObjectiveEl.classList.remove("is-ready");
+      } else if (!l3Objectives.safePath) {
+        hudObjectiveEl.textContent = "2/7 · Choose safe path (R-02 or reach RELAY ALPHA cleanly)";
+        hudObjectiveEl.classList.remove("is-ready");
+      } else if (!l3Objectives.twoCapsules) {
+        hudObjectiveEl.textContent = `3/7 · Collect two rescue capsules (${capDoneCount}/2)`;
+        hudObjectiveEl.classList.remove("is-ready");
+      } else if (!l3Objectives.narrowApproach) {
+        hudObjectiveEl.textContent = "4/7 · Pass cleanly through the Narrow Approach gate";
+        hudObjectiveEl.classList.remove("is-ready");
+      } else if (!l3Objectives.activateCP) {
+        hudObjectiveEl.textContent = "5/7 · Activate COMMS HUB or RELAY BETA checkpoint";
+        hudObjectiveEl.classList.remove("is-ready");
+      } else if (!l3Objectives.finalSwing) {
+        hudObjectiveEl.textContent = "6/7 · Make the final swing on R-05 or R-06";
         hudObjectiveEl.classList.remove("is-ready");
       } else {
-        hudObjectiveEl.textContent = "All capsules secured! Dock at DOCKING BAY!";
+        hudObjectiveEl.textContent = "7/7 · Rescue the pilot inside DOCKING BAY!";
         hudObjectiveEl.classList.add("is-ready");
       }
     }
@@ -1262,13 +1350,21 @@
     if (currentLevel === 1) {
       markObjective("foundAnchor", "✓ ANCHOR FOUND");
       markObjective("attached", "✓ TETHER ATTACHED");
-    } else {
+    } else if (currentLevel === 2) {
       usedAnchorIds.add(anchor.id);
       if (anchor.isMoving) {
         markL2Objective("movingAnchor", "✓ MOVING ANCHOR");
       }
       if (usedAnchorIds.size >= 2) {
         markL2Objective("secondAnchor", "✓ 2ND ANCHOR USED");
+      }
+    } else {
+      discoveredAnchorIds.add(anchor.id);
+      if (discoveredAnchorIds.size >= 2) {
+        markL3Objective("locateAnchors", "✓ ANCHORS LOCATED");
+      }
+      if (anchor.id === "f2") {
+        markL3Objective("safePath", "✓ SAFE PATH CHOSEN");
       }
     }
     syncPlayerHUD();
@@ -1847,11 +1943,21 @@
       swingMomentum += (targetMom - swingMomentum) * Math.min(1, dt * 9);
 
       // Objective 5: Build swinging momentum while tethered & airborne
-      if (!objectives.swung && curSpeed >= 180 * scale) {
+      if (currentLevel === 1 && !objectives.swung && curSpeed >= 180 * scale) {
         objectives.swingTime += dt;
         if (objectives.swingTime >= 0.22 || swingMomentum >= 0.45) {
           markObjective("swung", "✓ SWING COMPLETE");
         }
+      }
+
+      // Level 3 Objective 6: Make the final swing on R-05 or R-06
+      if (
+        currentLevel === 3 &&
+        !l3Objectives.finalSwing &&
+        (attachedAnchor.id === "f5" || attachedAnchor.id === "f6") &&
+        curSpeed >= 165 * scale
+      ) {
+        markL3Objective("finalSwing", "✓ FINAL SWING!");
       }
 
       if (prevVyForWhoosh > 25 * scale && player.vy <= 25 * scale && curSpeed > 250 * scale && whooshCooldown <= 0) {
@@ -2039,47 +2145,69 @@
       }
     }
 
-    // Level 3: Final Rescue progress & Docking Bay completion
-    if (currentLevel === 3 && !levelComplete && player.grounded) {
-      if (player.currentPlatformId === "mid_hub" || player.currentPlatformId === "relay2" || player.currentPlatformId === "final_dock") {
-        if (!l3Progress.reachedHub) {
-          l3Progress.reachedHub = true;
-          floatingTexts.push({
-            x: player.x,
-            y: player.y - player.h - 24,
-            text: "✓ COMMS HUB REACHED",
-            color: "#6ee7b7",
-            life: 0,
-            maxLife: 1.4,
-          });
-          sound.playPickup();
+    // Level 3: Final Rescue 7-objective tracking & Pilot Rescue completion
+    if (currentLevel === 3 && !levelComplete) {
+      // Gentle bumper bounce off Narrow Approach bulkheads
+      if (narrowGate.active) {
+        const leftWall = narrowGate.x - narrowGate.halfW;
+        const rightWall = narrowGate.x + narrowGate.halfW;
+        const bodyTop = player.y - player.h;
+        const bodyBottom = player.y;
+        const insideX = player.x + 10 * scale > leftWall && player.x - 10 * scale < rightWall;
+        if (insideX && (bodyTop < narrowGate.gapTop || bodyBottom > narrowGate.gapBottom)) {
+          if (player.x < narrowGate.x) {
+            player.x = leftWall - 10 * scale;
+            player.vx = -Math.max(95 * scale, Math.abs(player.vx) * 0.45);
+          } else {
+            player.x = rightWall + 10 * scale;
+            player.vx = Math.max(95 * scale, Math.abs(player.vx) * 0.45);
+          }
+          sound.playLand();
+        }
+        // Objective 4: Pass cleanly through the Narrow Approach gap
+        if (
+          !l3Objectives.narrowApproach &&
+          player.x > rightWall + 18 * scale &&
+          bodyBottom > narrowGate.gapTop - 20 &&
+          bodyTop < narrowGate.gapBottom + 20
+        ) {
+          markL3Objective("narrowApproach", "✓ NARROW PASS CLEARED");
         }
       }
 
-      if (player.currentPlatformId === "final_dock" && countCollectedRescues() >= rescueItems.length) {
-        l3Progress.dockedFinal = true;
-        levelComplete = true;
-        oxygen = 100;
-        shield = 100;
-        levelBannerBadge.textContent = "Mission Accomplished · All Levels";
-        levelBannerTitle.textContent = "Level 3: Final Rescue Cleared!";
-        levelBannerSub.textContent = "All 4 rescue capsules delivered safely to the Final Docking Bay.";
-        btnNextLevel.textContent = "Play Level 1";
-        btnNextLevel.hidden = false;
-        levelBanner.hidden = false;
+      // Objective 2: Safe path achieved via reaching RELAY ALPHA cleanly without taking damage
+      if (player.grounded && player.currentPlatformId === "relay1" && shield >= 100) {
+        markL3Objective("safePath", "✓ SAFE PATH CHOSEN");
+      }
 
-        rings.push({
-          x: finalDock.x,
-          y: finalDock.y - 36 * scale,
-          radius: 16,
-          maxRadius: 132,
-          alpha: 0.98,
-          color: "52, 211, 153",
-        });
-        spawnBurstParticles(finalDock.x, finalDock.y - 30 * scale, 0, -1, 32, "52, 211, 153", 60, 215);
-        spawnBurstParticles(finalDock.x, finalDock.y - 30 * scale, 0, -1, 22, "251, 191, 36", 55, 190);
-        sound.playRepair();
-        sound.playLevelClear();
+      // Objective 7: Rescue the pilot inside DOCKING BAY once prior 6 objectives are done
+      if (player.grounded && player.currentPlatformId === "final_dock" && allPriorL3ObjectivesDone()) {
+        const pDist = Math.hypot(player.x - strandedPilot.x, player.y - strandedPilot.y);
+        if (pDist <= 145 * scale) {
+          markL3Objective("rescuePilot", "✓ PILOT RESCUED!", false);
+          levelComplete = true;
+          oxygen = 100;
+          shield = 100;
+          levelBannerBadge.textContent = "Mission Accomplished · 7/7 Objectives";
+          levelBannerTitle.textContent = "Level 3: Final Rescue Cleared!";
+          levelBannerSub.textContent = "Anchors located, safe path taken, capsules saved, narrow pass cleared & pilot rescued!";
+          btnNextLevel.textContent = "Play Level 1";
+          btnNextLevel.hidden = false;
+          levelBanner.hidden = false;
+
+          rings.push({
+            x: strandedPilot.x,
+            y: strandedPilot.y - 24 * scale,
+            radius: 16,
+            maxRadius: 132,
+            alpha: 0.98,
+            color: "52, 211, 153",
+          });
+          spawnBurstParticles(strandedPilot.x, strandedPilot.y - 24 * scale, 0, -1, 32, "52, 211, 153", 60, 215);
+          spawnBurstParticles(strandedPilot.x, strandedPilot.y - 24 * scale, 0, -1, 22, "251, 191, 36", 55, 190);
+          sound.playRepair();
+          sound.playLevelClear();
+        }
       }
     }
 
@@ -2143,6 +2271,11 @@
     if (closest) {
       if (currentLevel === 1) {
         markObjective("foundAnchor", "✓ ANCHOR FOUND");
+      } else if (currentLevel === 3) {
+        discoveredAnchorIds.add(closest.id);
+        if (discoveredAnchorIds.size >= 2) {
+          markL3Objective("locateAnchors", "✓ ANCHORS LOCATED");
+        }
       }
     }
     lastLockedAnchorId = !attachedAnchor && closest ? closest.id : null;
@@ -2221,6 +2354,9 @@
           maxLife: 1.25,
         });
         sound.playPickup();
+        if (currentLevel === 3 && countCollectedRescues() >= 2) {
+          markL3Objective("twoCapsules", "✓ 2 CAPSULES COLLECTED", false);
+        }
       }
     }
 
@@ -2256,6 +2392,9 @@
           color: "56, 189, 248",
         });
         sound.playPickup();
+        if (currentLevel === 3 && countCollectedRescues() >= 2) {
+          markL3Objective("twoCapsules", "✓ 2 CAPSULES COLLECTED", false);
+        }
       }
     }
 
@@ -2630,17 +2769,34 @@
       };
 
       const startPlat = findPlatform("start");
-      if (startPlat && player.x < startPlat.x + startPlat.w + 80) {
-        drawPill(startPlat.x + startPlat.w * 0.5, startPlat.y - 68 * scale + bob, "FINAL RESCUE · HEAD RIGHT →", "rgba(56, 189, 248, 0.8)", "#bae6fd");
+      if (startPlat && !l3Objectives.locateAnchors) {
+        drawPill(startPlat.x + startPlat.w * 0.5, startPlat.y - 68 * scale + bob, "LOCATE ROUTE ANCHORS →", "rgba(56, 189, 248, 0.8)", "#bae6fd");
       }
-      if (finalDock.active) {
-        const allSaved = countCollectedRescues() >= rescueItems.length;
+      const f2 = anchors.find((a) => a.id === "f2");
+      if (f2 && l3Objectives.locateAnchors && !l3Objectives.safePath) {
+        drawPill(f2.x, f2.y - 54 * scale + bob, "SAFE HIGH PATH", "rgba(52, 211, 153, 0.85)", "#a7f3d0");
+      }
+      if (narrowGate.active && !l3Objectives.narrowApproach) {
         drawPill(
-          finalDock.x,
-          finalDock.y - 88 * scale + bob,
-          l3Progress.dockedFinal ? "RESCUE COMPLETE ✓" : allSaved ? "DOCK NOW!" : "FINAL DOCKING BAY",
-          allSaved || l3Progress.dockedFinal ? "rgba(52, 211, 153, 0.92)" : "rgba(251, 191, 36, 0.8)",
-          allSaved || l3Progress.dockedFinal ? "#a7f3d0" : "#fef3c7"
+          narrowGate.x,
+          narrowGate.gapTop - 22 * scale + bob * 0.5,
+          "NARROW APPROACH",
+          "rgba(251, 191, 36, 0.85)",
+          "#fef3c7"
+        );
+      }
+      const f5 = anchors.find((a) => a.id === "f5");
+      if (f5 && l3Objectives.activateCP && !l3Objectives.finalSwing) {
+        drawPill(f5.x, f5.y - 62 * scale + bob, "FINAL SWING · [E]", "rgba(56, 189, 248, 0.88)", "#bae6fd");
+      }
+      if (strandedPilot.active) {
+        const ready = allPriorL3ObjectivesDone();
+        drawPill(
+          strandedPilot.x,
+          strandedPilot.y - 64 * scale + bob,
+          l3Objectives.rescuePilot ? "PILOT RESCUED! ✓" : ready ? "RESCUE PILOT!" : "SOS · PILOT",
+          ready || l3Objectives.rescuePilot ? "rgba(52, 211, 153, 0.92)" : "rgba(251, 191, 36, 0.85)",
+          ready || l3Objectives.rescuePilot ? "#a7f3d0" : "#fef3c7"
         );
       }
       ctx.restore();
@@ -3318,12 +3474,124 @@
     ctx.restore();
   }
 
+  function drawNarrowApproach(time) {
+    if (!narrowGate.active) return;
+    const x = narrowGate.x - narrowGate.halfW;
+    const w = narrowGate.halfW * 2;
+    const cleared = l3Objectives.narrowApproach;
+    const edgeColor = cleared ? "#34d399" : "#f59e0b";
+    const pulse = 0.65 + 0.35 * Math.sin(time * 4);
+
+    ctx.save();
+
+    // Soft glowing pass corridor field
+    ctx.fillStyle = cleared
+      ? `rgba(52, 211, 153, ${(0.06 + 0.04 * pulse).toFixed(3)})`
+      : `rgba(56, 189, 248, ${(0.06 + 0.04 * pulse).toFixed(3)})`;
+    ctx.fillRect(x, narrowGate.gapTop, w, narrowGate.gapBottom - narrowGate.gapTop);
+
+    // Upper station bulkhead wall
+    const topGrad = ctx.createLinearGradient(x, 0, x + w, 0);
+    topGrad.addColorStop(0, "#0f172a");
+    topGrad.addColorStop(0.5, "#1e293b");
+    topGrad.addColorStop(1, "#0f172a");
+    ctx.fillStyle = topGrad;
+    ctx.strokeStyle = edgeColor;
+    ctx.lineWidth = 1.6;
+    ctx.fillRect(x, 0, w, narrowGate.gapTop);
+    ctx.strokeRect(x, -2, w, narrowGate.gapTop + 2);
+
+    // Lower station bulkhead wall
+    ctx.fillRect(x, narrowGate.gapBottom, w, height - narrowGate.gapBottom + 4);
+    ctx.strokeRect(x, narrowGate.gapBottom, w, height - narrowGate.gapBottom + 4);
+
+    // Bright hazard framing strips at the narrow corridor lips
+    ctx.fillStyle = edgeColor;
+    ctx.fillRect(x + 2, narrowGate.gapTop - 4, w - 4, 4);
+    ctx.fillRect(x + 2, narrowGate.gapBottom, w - 4, 4);
+
+    ctx.restore();
+  }
+
+  function drawStrandedPilot(time) {
+    if (!strandedPilot.active) return;
+    const px = strandedPilot.x;
+    const py = strandedPilot.y;
+    const saved = l3Objectives.rescuePilot;
+    const wave = Math.sin(time * (saved ? 9 : 5.2));
+    const blink = 0.5 + 0.5 * Math.sin(time * (saved ? 2.5 : 8));
+
+    ctx.save();
+    ctx.translate(px, py);
+
+    // Shadow
+    ctx.fillStyle = "rgba(2, 6, 23, 0.5)";
+    ctx.beginPath();
+    ctx.ellipse(0, 1, 10 * scale, 3 * scale, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Boots & legs
+    ctx.strokeStyle = "#cbd5e1";
+    ctx.lineWidth = 4.2 * scale;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(-2.5 * scale, -9 * scale);
+    ctx.lineTo(-3 * scale, -2 * scale);
+    ctx.moveTo(2.5 * scale, -9 * scale);
+    ctx.lineTo(3 * scale, -2 * scale);
+    ctx.stroke();
+
+    // Amber flight-suit torso (clearly distinct from player's white suit)
+    ctx.fillStyle = saved ? "#34d399" : "#f59e0b";
+    ctx.strokeStyle = "#1e293b";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.roundRect(-6 * scale, -20 * scale, 12 * scale, 12 * scale, 4 * scale);
+    ctx.fill();
+    ctx.stroke();
+
+    // Waving right arm signaling for rescue (both arms cheer when rescued!)
+    ctx.strokeStyle = saved ? "#a7f3d0" : "#fde68a";
+    ctx.lineWidth = 3.2 * scale;
+    ctx.beginPath();
+    ctx.moveTo(4 * scale, -17 * scale);
+    ctx.lineTo((10 + wave * 2.5) * scale, (-25 + Math.abs(wave) * 3) * scale);
+    if (saved) {
+      ctx.moveTo(-4 * scale, -17 * scale);
+      ctx.lineTo((-10 - wave * 2.5) * scale, (-25 + Math.abs(wave) * 3) * scale);
+    }
+    ctx.stroke();
+
+    // Helmet & visor
+    ctx.fillStyle = "#f8fafc";
+    ctx.strokeStyle = "#334155";
+    ctx.beginPath();
+    ctx.arc(0, -25.5 * scale, 7.6 * scale, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#0ea5e9";
+    ctx.beginPath();
+    ctx.roundRect(-5.8 * scale, -28.8 * scale, 8.2 * scale, 6.2 * scale, 3 * scale);
+    ctx.fill();
+
+    // Helmet SOS strobe
+    ctx.fillStyle = saved
+      ? `rgba(52, 211, 153, ${(0.7 + 0.3 * blink).toFixed(2)})`
+      : `rgba(248, 113, 113, ${(0.35 + 0.65 * blink).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.arc(0, -35 * scale, 2.2 * scale, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
   function drawFinalDock(time) {
     if (!finalDock.active) return;
     const fx = finalDock.x;
     const fy = finalDock.y;
-    const ready = countCollectedRescues() >= rescueItems.length;
-    const done = l3Progress.dockedFinal;
+    const ready = allPriorL3ObjectivesDone();
+    const done = l3Objectives.rescuePilot;
     const pulse = 0.65 + 0.35 * Math.sin(time * 3.8);
     const gateW = 68 * scale;
     const gateH = 66 * scale;
@@ -4255,10 +4523,12 @@
       drawReleaseTrajectory();
       drawAnchors(time);
       drawPlatforms(time);
+      drawNarrowApproach(time);
       drawCheckpoints(time);
       drawRouteBeacon(time);
       drawDockingBeacon(time);
       drawFinalDock(time);
+      drawStrandedPilot(time);
       drawDamagedShuttle(time);
       drawDebris(time);
       drawRescueItems(time);
