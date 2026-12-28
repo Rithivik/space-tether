@@ -1307,7 +1307,7 @@
         hudObjectiveEl.textContent = `1/7 · Locate route anchors (${discoveredAnchorIds.size}/2)`;
         hudObjectiveEl.classList.remove("is-ready");
       } else if (!l3Objectives.safePath) {
-        hudObjectiveEl.textContent = "2/7 · Choose safe path (R-02 or reach RELAY ALPHA cleanly)";
+        hudObjectiveEl.textContent = "2/7 · Choose safe path (R-02 or RELAY ALPHA)";
         hudObjectiveEl.classList.remove("is-ready");
       } else if (!l3Objectives.twoCapsules) {
         hudObjectiveEl.textContent = `3/7 · Collect two rescue capsules (${capDoneCount}/2)`;
@@ -1777,7 +1777,6 @@
   });
   btnResume.addEventListener("click", resumeGame);
   btnPauseRestart.addEventListener("click", () => {
-    resumeGame();
     resetToStart(true);
     btnPauseRestart.blur();
   });
@@ -2279,6 +2278,9 @@
       reelVelocity = 0;
       reelWheelTarget = 0;
       swingMomentum = 0;
+      if (cp.id === "start") {
+        hitDuringDebrisPass = false;
+      }
       const o2Before = oxygen;
       oxygen = Math.max(35, oxygen - 15);
       const o2Lost = Math.round(o2Before - oxygen);
@@ -2325,6 +2327,11 @@
         sound.playLevelClear();
         startLevelTransition(1, 2);
       }
+    }
+
+    // Reset debris-pass flag whenever safely starting a new attempt from AIRLOCK
+    if (currentLevel === 2 && player.grounded && player.currentPlatformId === "start" && hitCooldown <= 0) {
+      hitDuringDebrisPass = false;
     }
 
     // Level 2: 7-Objective Debris Field progression & Shuttle docking completion
@@ -2389,20 +2396,21 @@
 
     // Level 3: Final Rescue 7-objective tracking & Pilot Rescue completion
     if (currentLevel === 3 && !levelComplete) {
-      // Gentle bumper bounce off Narrow Approach bulkheads
+      // Gentle bumper bounce off Narrow Approach bulkheads (uses scaled hitbox)
       if (narrowGate.active) {
         const leftWall = narrowGate.x - narrowGate.halfW;
         const rightWall = narrowGate.x + narrowGate.halfW;
-        const bodyTop = player.y - player.h;
+        const halfBodyW = player.w * 0.48 * scale;
+        const bodyTop = player.y - player.h * scale;
         const bodyBottom = player.y;
-        const insideX = player.x + 10 * scale > leftWall && player.x - 10 * scale < rightWall;
+        const insideX = player.x + halfBodyW > leftWall && player.x - halfBodyW < rightWall;
         if (insideX && (bodyTop < narrowGate.gapTop || bodyBottom > narrowGate.gapBottom)) {
           if (player.x < narrowGate.x) {
-            player.x = leftWall - 10 * scale;
-            player.vx = -Math.max(95 * scale, Math.abs(player.vx) * 0.45);
+            player.x = leftWall - halfBodyW;
+            player.vx = -Math.max(85 * scale, Math.abs(player.vx) * 0.42);
           } else {
-            player.x = rightWall + 10 * scale;
-            player.vx = Math.max(95 * scale, Math.abs(player.vx) * 0.45);
+            player.x = rightWall + halfBodyW;
+            player.vx = Math.max(85 * scale, Math.abs(player.vx) * 0.42);
           }
           sound.playLand();
         }
@@ -2417,8 +2425,8 @@
         }
       }
 
-      // Objective 2: Safe path achieved via reaching RELAY ALPHA cleanly without taking damage
-      if (player.grounded && player.currentPlatformId === "relay1" && shield >= 100) {
+      // Objective 2: Safe path achieved via R-02 or reaching RELAY ALPHA with shield intact (>=75%)
+      if (player.grounded && (player.currentPlatformId === "relay1" || player.currentPlatformId === "mid_hub") && shield >= 75) {
         markL3Objective("safePath", "✓ SAFE PATH CHOSEN");
       }
 
@@ -2526,11 +2534,16 @@
     if (closest) {
       if (currentLevel === 1) {
         markObjective("foundAnchor", "✓ ANCHOR FOUND");
-      } else if (currentLevel === 3) {
-        discoveredAnchorIds.add(closest.id);
-        if (discoveredAnchorIds.size >= 2) {
-          markL3Objective("locateAnchors", "✓ ANCHORS LOCATED");
+      }
+    }
+    if (currentLevel === 3) {
+      for (let i = 0; i < anchors.length; i++) {
+        if (anchors[i].inRange) {
+          discoveredAnchorIds.add(anchors[i].id);
         }
+      }
+      if (discoveredAnchorIds.size >= 2) {
+        markL3Objective("locateAnchors", "✓ ANCHORS LOCATED");
       }
     }
     lastLockedAnchorId = !attachedAnchor && closest ? closest.id : null;
