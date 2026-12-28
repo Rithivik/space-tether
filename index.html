@@ -254,6 +254,19 @@
             <span id="o2-value" class="hud__metric-value">100%</span>
           </div>
 
+          <div class="hud__metric hud__metric--shield" aria-label="Shield energy">
+            <div class="hud__metric-label hud__metric-label--shield">
+              <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+                <path d="M12 3l7 3v5c0 4.6-3 8.5-7 10-4-1.5-7-5.4-7-10V6l7-3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
+              </svg>
+              <span>SHD</span>
+            </div>
+            <div class="meter meter--compact" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100" id="shield-meter">
+              <div id="shield-bar" class="meter__fill meter__fill--shield" style="width: 100%;"></div>
+            </div>
+            <span id="shield-value" class="hud__metric-value">100%</span>
+          </div>
+
           <div id="rescue-chip" class="hud__metric hud__metric--rescue" aria-label="Collected rescue items">
             <svg class="rescue-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
               <rect x="4" y="5" width="16" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="2" />

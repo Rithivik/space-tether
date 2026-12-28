@@ -34,6 +34,9 @@
   const o2Meter = document.getElementById("o2-meter");
   const o2Bar = document.getElementById("o2-bar");
   const o2Value = document.getElementById("o2-value");
+  const shieldMeter = document.getElementById("shield-meter");
+  const shieldBar = document.getElementById("shield-bar");
+  const shieldValue = document.getElementById("shield-value");
   const rescueChip = document.getElementById("rescue-chip");
   const rescueCountEl = document.getElementById("rescue-count");
   const trainingBar = document.getElementById("training-bar");
@@ -204,6 +207,8 @@
   let shuttle = { x: 0, y: 0, active: false, sparkTimer: 0 };
   let debrisItems = [];
   let hitCooldown = 0;
+  let shieldRegenDelay = 0;
+  let shield = 100;
   let shakeTimer = 0;
   let oxygen = 100;
   let levelComplete = false;
@@ -410,6 +415,10 @@
       baseY: height * def.cy,
       x: width * def.cx,
       y: height * def.cy,
+      prevX: width * def.cx,
+      prevY: height * def.cy,
+      vx: 0,
+      vy: 0,
       ampX: width * def.ampX,
       ampY: height * def.ampY,
       speed: def.speed,
@@ -417,6 +426,7 @@
       r: Math.round(def.r * scale),
       angle: def.phase,
       rotSpeed: def.rotSpeed,
+      trail: [],
     }));
   }
 
@@ -654,6 +664,8 @@
     swingMomentum = 0;
     releaseFlashTimer = 0;
     hitCooldown = 0;
+    shieldRegenDelay = 0;
+    shield = 100;
     shakeTimer = 0;
     oxygen = 100;
     levelComplete = false;
@@ -925,6 +937,13 @@
     o2Meter.setAttribute("aria-valuenow", String(o2Rounded));
     o2Bar.classList.toggle("is-critical", o2Rounded <= 20);
     o2Bar.classList.toggle("is-low", o2Rounded > 20 && o2Rounded <= 40);
+
+    const shdRounded = Math.max(0, Math.min(100, Math.round(shield)));
+    shieldBar.style.width = `${shdRounded}%`;
+    shieldValue.textContent = `${shdRounded}%`;
+    shieldMeter.setAttribute("aria-valuenow", String(shdRounded));
+    shieldBar.classList.toggle("is-critical", shdRounded <= 25);
+    shieldBar.classList.toggle("is-low", shdRounded > 25 && shdRounded <= 50);
 
     if (attachedAnchor) {
       const bounds = getTetherBounds();
@@ -2079,7 +2098,18 @@
 
   function updateDebris(dt, time) {
     hitCooldown = Math.max(0, hitCooldown - dt);
+    shieldRegenDelay = Math.max(0, shieldRegenDelay - dt);
     shakeTimer = Math.max(0, shakeTimer - dt);
+
+    // Gentle shield recovery while safely on platforms
+    if (!levelComplete && shield < 100 && player.grounded) {
+      const cfg = getLevelConfig();
+      if (cfg.refillPads.includes(player.currentPlatformId)) {
+        shield = Math.min(100, shield + 18 * dt);
+      } else if (shieldRegenDelay <= 0) {
+        shield = Math.min(100, shield + 7.5 * dt);
+      }
+    }
 
     if (shuttle.active && !l2Objectives.dockedShuttle) {
       shuttle.sparkTimer -= dt;
@@ -2106,50 +2136,85 @@
 
     for (let i = 0; i < debrisItems.length; i++) {
       const d = debrisItems[i];
+      d.prevX = d.x;
+      d.prevY = d.y;
       d.x = d.baseX + Math.sin(time * d.speed + d.phase) * d.ampX;
       d.y = d.baseY + Math.cos(time * d.speed + d.phase) * d.ampY;
+      // Exact analytic velocity for accurate direction arrows
+      d.vx = Math.cos(time * d.speed + d.phase) * d.ampX * d.speed;
+      d.vy = -Math.sin(time * d.speed + d.phase) * d.ampY * d.speed;
       d.angle += d.rotSpeed * dt;
+
+      // Record short motion trail behind moving debris for clear trajectory readability
+      d.trail.push({ x: d.x, y: d.y });
+      if (d.trail.length > 10) {
+        d.trail.shift();
+      }
 
       if (!levelComplete && hitCooldown <= 0) {
         const dist = Math.hypot(px - d.x, py - d.y);
         if (dist < playerRadius + d.r * 0.78) {
-          hitCooldown = 1.05;
+          hitCooldown = 1.25;
+          shieldRegenDelay = 2.6;
           hitDuringDebrisPass = true;
-          shakeTimer = 0.3;
-          const cp = getCheckpoint(checkpointId);
-          const wasTethered = Boolean(attachedAnchor);
-          attachedAnchor = null;
-          tetherLength = 0;
-          tetherTension = 0;
-          reelVelocity = 0;
-          reelWheelTarget = 0;
-          swingMomentum = 0;
+          shakeTimer = 0.24;
 
-          const o2Before = oxygen;
-          oxygen = Math.max(30, oxygen - 20);
-          const o2Lost = Math.round(o2Before - oxygen);
+          const dmg = 25;
+          shield = Math.max(0, shield - dmg);
 
-          spawnBurstParticles(d.x, d.y, px - d.x, py - d.y, 18, "248, 113, 113", 55, 180);
-          spawnBurstParticles(d.x, d.y, px - d.x, py - d.y, 10, "251, 191, 36", 45, 150);
+          // Push astronaut gently away instead of unfair instant reset
+          const nx = (px - d.x) / (dist || 1);
+          const ny = (py - d.y) / (dist || 1);
+          player.vx = nx * 210 * scale;
+          player.vy = Math.min(-95 * scale, ny * 170 * scale);
+          clampSpeed(420 * scale, 0.88);
+
+          spawnBurstParticles(px, py, nx, ny, 14, "129, 140, 248", 45, 145);
+          spawnBurstParticles(d.x, d.y, -nx, -ny, 10, "251, 191, 36", 35, 115);
           rings.push({
-            x: d.x,
-            y: d.y,
+            x: px,
+            y: py,
             radius: 10,
-            maxRadius: 56,
+            maxRadius: 48,
             alpha: 0.92,
-            color: "248, 113, 113",
+            color: shield > 0 ? "129, 140, 248" : "248, 113, 113",
           });
           sound.playHit();
 
-          placePlayerOnCheckpoint(cp, false);
-          hitDuringDebrisPass = false;
-          const tetherNote = wasTethered ? " Your tether detached." : "";
-          const o2Note = o2Lost > 0 ? ` Oxygen dropped by ${o2Lost}%.` : "";
-          showRespawnNotice(
-            `Debris Impact · Returned to ${cp.code}`,
-            `Moving orbital debris knocked you off course.${tetherNote} Your suit returned you to your latest checkpoint (${cp.platformLabel}).${o2Note}`,
-            true
-          );
+          if (shield > 0) {
+            floatingTexts.push({
+              x: px,
+              y: py - 24 * scale,
+              text: `-${dmg}% SHIELD (${Math.round(shield)}%)`,
+              color: "#c4b5fd",
+              life: 0,
+              maxLife: 1.35,
+            });
+            showRespawnNotice(
+              `Shield Absorbed Impact · ${Math.round(shield)}% Remaining`,
+              "Moving debris hit your suit shield (-25%). You were nudged clear — rest on a safe platform to recharge shield energy.",
+              false
+            );
+          } else {
+            // Only return to checkpoint once shield is fully depleted (after 4 unrecovered hits)
+            const cp = getCheckpoint(checkpointId);
+            const wasTethered = Boolean(attachedAnchor);
+            attachedAnchor = null;
+            tetherLength = 0;
+            tetherTension = 0;
+            reelVelocity = 0;
+            reelWheelTarget = 0;
+            swingMomentum = 0;
+            shield = 100;
+            placePlayerOnCheckpoint(cp, true);
+            hitDuringDebrisPass = false;
+            const tetherNote = wasTethered ? " Your tether detached." : "";
+            showRespawnNotice(
+              `Shield Depleted · Returned to ${cp.code}`,
+              `Your shield reached 0% after repeated debris impacts.${tetherNote} Emergency suit recovery returned you to your latest checkpoint (${cp.platformLabel}) with 100% shield.`,
+              true
+            );
+          }
           break;
         }
       }
@@ -2656,26 +2721,74 @@
 
   function drawDebris(time) {
     if (debrisItems.length === 0) return;
+    const px = player.x;
+    const py = player.y - player.h * 0.5;
     ctx.save();
     for (let i = 0; i < debrisItems.length; i++) {
       const d = debrisItems[i];
-      // Subtle lane track dots so players can read moving debris paths fairly
-      ctx.strokeStyle = "rgba(248, 113, 113, 0.14)";
-      ctx.lineWidth = 1;
-      ctx.setLineDash([3, 6]);
+      const nearPlayer = Math.hypot(px - d.x, py - d.y) < d.r + 74 * scale;
+
+      // 1. High-visibility predictable lane track rail
+      const x1 = d.baseX - d.ampX;
+      const y1 = d.baseY - d.ampY;
+      const x2 = d.baseX + d.ampX;
+      const y2 = d.baseY + d.ampY;
+      ctx.strokeStyle = nearPlayer
+        ? "rgba(251, 146, 60, 0.52)"
+        : "rgba(248, 113, 113, 0.3)";
+      ctx.lineWidth = nearPlayer ? 1.8 : 1.3;
+      ctx.setLineDash([5, 6]);
       ctx.beginPath();
-      ctx.moveTo(d.baseX - d.ampX, d.baseY - d.ampY);
-      ctx.lineTo(d.baseX + d.ampX, d.baseY + d.ampY);
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Soft warning amber/red hazard halo
-      const halo = ctx.createRadialGradient(d.x, d.y, 4, d.x, d.y, d.r * 1.65);
-      halo.addColorStop(0, "rgba(248, 113, 113, 0.24)");
+      // End-cap turnaround markers so reversal points are crystal clear
+      ctx.fillStyle = "rgba(251, 146, 60, 0.65)";
+      ctx.beginPath();
+      ctx.arc(x1, y1, 3.2 * scale, 0, Math.PI * 2);
+      ctx.arc(x2, y2, 3.2 * scale, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 2. Fading motion trail behind moving debris
+      for (let t = 1; t < d.trail.length; t++) {
+        const pt = d.trail[t];
+        const a = (t / d.trail.length) * 0.24;
+        ctx.fillStyle = `rgba(251, 146, 60, ${a.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, d.r * 0.32 * (t / d.trail.length), 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 3. Directional chevron showing exact travel direction right now
+      const spd = Math.hypot(d.vx, d.vy);
+      if (spd > 8) {
+        const ux = d.vx / spd;
+        const uy = d.vy / spd;
+        const tipX = d.x + ux * (d.r + 14 * scale);
+        const tipY = d.y + uy * (d.r + 14 * scale);
+        const perpX = -uy;
+        const perpY = ux;
+        ctx.strokeStyle = "rgba(253, 186, 116, 0.85)";
+        ctx.lineWidth = 2;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        ctx.moveTo(tipX - ux * 6 * scale + perpX * 5 * scale, tipY - uy * 6 * scale + perpY * 5 * scale);
+        ctx.lineTo(tipX, tipY);
+        ctx.lineTo(tipX - ux * 6 * scale - perpX * 5 * scale, tipY - uy * 6 * scale - perpY * 5 * scale);
+        ctx.stroke();
+      }
+
+      // 4. Soft warning halo (brightens as player approaches)
+      const haloR = d.r * (nearPlayer ? 1.9 : 1.6);
+      const halo = ctx.createRadialGradient(d.x, d.y, 4, d.x, d.y, haloR);
+      halo.addColorStop(0, nearPlayer ? "rgba(251, 146, 60, 0.38)" : "rgba(248, 113, 113, 0.24)");
       halo.addColorStop(1, "rgba(0, 0, 0, 0)");
       ctx.fillStyle = halo;
       ctx.beginPath();
-      ctx.arc(d.x, d.y, d.r * 1.65, 0, Math.PI * 2);
+      ctx.arc(d.x, d.y, haloR, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.save();
@@ -3772,6 +3885,22 @@
     ctx.fill();
 
     ctx.restore();
+
+    // Translucent pulsing shield bubble during post-hit protection window
+    if (hitCooldown > 0) {
+      ctx.save();
+      const pulse = 0.5 + 0.5 * Math.sin(time * 24);
+      const bx = player.x;
+      const by = player.y - player.h * 0.56 * scale;
+      ctx.strokeStyle = `rgba(129, 140, 248, ${(0.45 + 0.45 * pulse).toFixed(2)})`;
+      ctx.fillStyle = `rgba(129, 140, 248, ${(0.1 + 0.08 * pulse).toFixed(2)})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(bx, by, 22 * scale, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   // Main animation loop
