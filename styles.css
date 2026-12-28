@@ -83,11 +83,16 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 24px;
+  padding: clamp(12px, 2.5vh, 24px) clamp(12px, 2.5vw, 24px);
   opacity: 0;
   transform: translateY(10px) scale(0.99);
   pointer-events: none;
   transition: opacity var(--transition-med), transform var(--transition-med);
+}
+
+.screen--title {
+  overflow-y: auto;
+  justify-content: safe center;
 }
 
 .screen.is-active {
@@ -105,10 +110,11 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 24px;
+  gap: clamp(12px, 2.4vh, 24px);
   width: 100%;
-  max-width: 560px;
+  max-width: min(560px, 94vw);
   text-align: center;
+  margin: auto 0;
 }
 
 /* Logo */
@@ -116,11 +122,11 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: clamp(4px, 1vh, 8px);
 }
 
 .logo__emblem {
-  width: min(290px, 78vw);
+  width: min(260px, 68vw, 36vh);
   height: auto;
   overflow: visible;
   filter: drop-shadow(0 6px 24px rgba(56, 189, 248, 0.18));
@@ -417,6 +423,8 @@ body {
   position: relative;
   z-index: 1;
   width: min(460px, 100%);
+  max-height: calc(100vh - 28px);
+  overflow-y: auto;
   border-radius: var(--radius-lg);
   border: 1px solid rgba(56, 189, 248, 0.34);
   background: var(--surface-strong);
@@ -1095,6 +1103,8 @@ body {
   align-items: center;
   gap: 10px;
   width: min(460px, 100%);
+  max-height: calc(100vh - 28px);
+  overflow-y: auto;
   padding: 28px 28px 24px;
   border-radius: 20px;
   border: 1px solid rgba(52, 211, 153, 0.52);
@@ -1205,6 +1215,8 @@ body {
   align-items: center;
   gap: 10px;
   width: min(390px, 100%);
+  max-height: calc(100vh - 28px);
+  overflow-y: auto;
   padding: 26px 26px 22px;
   border-radius: 20px;
   border: 1px solid rgba(56, 189, 248, 0.42);
@@ -1351,31 +1363,188 @@ body {
   }
 }
 
-@media (max-width: 960px) {
+@media (max-width: 1180px) {
   .hud {
+    gap: 8px 10px;
+  }
+
+  .hud__mission {
+    padding: 6px 10px;
+  }
+
+  .hud__objective {
+    font-size: 0.76rem;
+  }
+
+  .hud__metric {
+    padding: 7px 10px;
+    gap: 7px;
+  }
+
+  .meter {
+    width: 78px;
+  }
+
+  .meter--compact {
+    width: 68px;
+  }
+
+  .hud__btn {
+    padding: 8px 10px;
+    font-size: 0.72rem;
+  }
+}
+
+@media (max-width: 960px) {
+  .screen--game,
+  .screen--game.is-active {
+    padding: 10px 12px 12px;
+  }
+
+  .hud {
+    justify-content: center;
+    gap: 6px 8px;
+  }
+
+  .hud__left,
+  .hud__center,
+  .hud__actions {
+    flex-wrap: wrap;
     justify-content: center;
   }
 
   .meter {
-    width: 82px;
+    width: 74px;
+  }
+
+  .meter--compact {
+    width: 64px;
   }
 
   .hud__objective {
     white-space: normal;
   }
+
+  .training-bar {
+    gap: 4px 5px;
+    padding: 4px 8px;
+    border-radius: 12px;
+  }
+
+  .training-step {
+    font-size: 0.65rem;
+    padding: 2px 6px 2px 3px;
+  }
+
+  .game-hint {
+    max-width: 96vw;
+    padding: 6px 12px;
+    border-radius: 12px;
+    font-size: 0.7rem;
+    line-height: 1.35;
+    text-align: center;
+  }
+}
+
+@media (max-height: 700px) {
+  .title-panel {
+    gap: 12px;
+  }
+
+  .logo__space {
+    font-size: 1.05rem;
+  }
+
+  .logo__tether {
+    margin-top: 2px;
+    font-size: clamp(2.2rem, 6.8vh, 3.6rem);
+  }
+
+  .logo__rule {
+    margin-top: 5px;
+  }
+
+  .menu {
+    gap: 9px;
+    width: min(276px, 82vw);
+  }
+
+  .btn {
+    min-height: 44px;
+    padding: 9px 18px;
+    font-size: 0.88rem;
+  }
+
+  .controls-strip {
+    padding: 8px 12px 10px;
+  }
+
+  .controls-strip__heading {
+    margin-bottom: 6px;
+  }
+
+  .screen--game,
+  .screen--game.is-active {
+    padding: 10px 14px 12px;
+  }
+
+  .hud__mission {
+    padding: 5px 10px;
+  }
+
+  .hud__metric {
+    padding: 6px 10px;
+  }
+
+  .hud__btn {
+    padding: 7px 10px;
+  }
+
+  .training-bar {
+    padding: 4px 9px;
+  }
+
+  .game-hint {
+    padding: 5px 12px;
+    font-size: 0.72rem;
+  }
 }
 
 @media (max-width: 560px) {
   .title-panel {
-    gap: 18px;
+    gap: 12px;
   }
 
   .logo__tether {
-    font-size: clamp(2.5rem, 11vw, 3.6rem);
+    font-size: clamp(2.2rem, 10vw, 3.2rem);
   }
 
   .controls-strip {
-    padding: 10px 12px 12px;
+    padding: 9px 10px 10px;
+  }
+
+  .controls-strip__grid {
+    gap: 6px 12px;
+  }
+
+  .level-select {
+    flex-wrap: wrap;
+    justify-content: center;
+    border-radius: 14px;
+    gap: 4px;
+  }
+
+  .level-pill {
+    padding: 5px 10px;
+    font-size: 0.66rem;
+  }
+
+  .hud__rescue-label {
+    display: none;
+  }
+
+  .hud__mini-status {
+    display: none;
   }
 
   .instruction-item {
@@ -1392,5 +1561,15 @@ body {
     align-items: stretch;
     text-align: center;
     gap: 12px;
+  }
+
+  .respawn-notice {
+    padding: 9px 12px;
+    width: min(460px, 95vw);
+  }
+
+  .pause-card,
+  .transition-card {
+    padding: 20px 18px 18px;
   }
 }

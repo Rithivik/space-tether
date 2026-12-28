@@ -393,21 +393,36 @@
   function updateWorldWidth() {
     const cfg = getLevelConfig();
     if (cfg.worldScale && cfg.worldScale > 1) {
-      worldWidth = Math.round(Math.max(2200, width * cfg.worldScale));
+      worldWidth = Math.round(Math.max(2050, width * cfg.worldScale));
     } else {
-      worldWidth = width;
-      cameraX = 0;
+      // On narrow browser windows, allow gentle scrolling so platforms never crowd
+      worldWidth = Math.max(width, 980);
     }
+    if (cameraX > Math.max(0, worldWidth - width)) {
+      cameraX = Math.max(0, worldWidth - width);
+    }
+  }
+
+  function getSafeVerticalBounds() {
+    const topSafe = width < 960 ? 156 : height < 680 ? 118 : 132;
+    const bottomSafe = width < 760 ? 86 : height < 680 ? 64 : 82;
+    return {
+      topSafe,
+      bottomSafe,
+      minPlatY: Math.max(topSafe + 42, Math.round(height * 0.42)),
+      maxPlatY: Math.max(topSafe + 120, height - bottomSafe),
+    };
   }
 
   function buildPlatforms() {
     const cfg = getLevelConfig();
     updateWorldWidth();
+    const vb = getSafeVerticalBounds();
     platforms = cfg.platforms.map((def) => {
-      const pw = Math.max(108, Math.round(worldWidth * def.w));
+      const pw = Math.max(106, Math.round(worldWidth * def.w));
       const ph = Math.max(14, Math.round(def.h * scale));
       const px = Math.round(Math.max(20, Math.min(worldWidth - pw - 20, worldWidth * def.cx - pw / 2)));
-      const py = Math.round(Math.max(122, Math.min(height - 96, height * def.cy)));
+      const py = Math.round(Math.max(vb.minPlatY, Math.min(vb.maxPlatY, height * def.cy)));
       return {
         id: def.id,
         label: def.label,
@@ -421,13 +436,14 @@
 
   function buildAnchors() {
     const cfg = getLevelConfig();
+    const vb = getSafeVerticalBounds();
     const range = Math.round(cfg.anchorRange * scale);
     const prevById = new Map(anchors.map((a) => [a.id, a]));
     const attachedId = attachedAnchor ? attachedAnchor.id : null;
     anchors = cfg.anchors.map((def, idx) => {
       const prev = prevById.get(def.id);
       const bx = Math.round(Math.max(48, Math.min(worldWidth - 48, worldWidth * def.cx)));
-      const by = Math.round(Math.max(108, Math.min(height - 140, height * def.cy)));
+      const by = Math.round(Math.max(vb.topSafe + 16, Math.min(height - vb.bottomSafe - 46, height * def.cy)));
       return {
         id: def.id,
         label: def.label,
@@ -460,13 +476,14 @@
 
   function buildRescueItems() {
     const cfg = getLevelConfig();
+    const vb = getSafeVerticalBounds();
     const prevById = new Map(rescueItems.map((it) => [it.id, it]));
     rescueItems = cfg.rescues.map((def, idx) => {
       const prev = prevById.get(def.id);
       return {
         id: def.id,
         x: Math.round(Math.max(48, Math.min(worldWidth - 48, worldWidth * def.cx))),
-        y: Math.round(Math.max(114, Math.min(height - 130, height * def.cy))),
+        y: Math.round(Math.max(vb.topSafe + 18, Math.min(height - vb.bottomSafe - 36, height * def.cy))),
         collected: prev ? prev.collected : false,
         phase: idx * 1.4,
       };
@@ -475,6 +492,7 @@
 
   function buildOxygenCellAndBeacon() {
     const cfg = getLevelConfig();
+    const vb = getSafeVerticalBounds();
     const cellDefs = cfg.oxygenCells || (cfg.oxygenCell ? [{ id: "o1", cx: cfg.oxygenCell.cx, cy: cfg.oxygenCell.cy }] : []);
     const prevById = new Map(oxygenCells.map((c) => [c.id, c]));
     oxygenCells = cellDefs.map((def, idx) => {
@@ -482,7 +500,7 @@
       return {
         id: def.id,
         x: Math.round(Math.max(60, Math.min(worldWidth - 60, worldWidth * def.cx))),
-        y: Math.round(Math.max(116, Math.min(height - 140, height * def.cy))),
+        y: Math.round(Math.max(vb.topSafe + 20, Math.min(height - vb.bottomSafe - 40, height * def.cy))),
         collected: prev ? prev.collected : false,
         phase: idx * 1.7,
       };
@@ -1041,7 +1059,7 @@
     dpr = Math.min(window.devicePixelRatio || 1, 2);
     width = window.innerWidth;
     height = window.innerHeight;
-    scale = Math.max(0.76, Math.min(1.22, height / 720));
+    scale = Math.max(0.68, Math.min(1.18, Math.min(width / 1180, height / 700)));
 
     canvas.width = Math.round(width * dpr);
     canvas.height = Math.round(height * dpr);
