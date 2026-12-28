@@ -219,6 +219,17 @@
     playSwingWhoosh() {
       this._playTone({ freqStart: 180, freqEnd: 290, duration: 0.13, type: "sine", volume: 0.04 });
     }
+
+    playPickup() {
+      this._playTone({ freqStart: 523.25, freqEnd: 659.25, duration: 0.09, type: "triangle", volume: 0.13, delay: 0 });
+      this._playTone({ freqStart: 783.99, freqEnd: 1046.5, duration: 0.16, type: "sine", volume: 0.12, delay: 0.065 });
+    }
+
+    playLevelClear() {
+      this._playTone({ freqStart: 523.25, freqEnd: 523.25, duration: 0.12, type: "triangle", volume: 0.14, delay: 0 });
+      this._playTone({ freqStart: 659.25, freqEnd: 659.25, duration: 0.12, type: "triangle", volume: 0.14, delay: 0.1 });
+      this._playTone({ freqStart: 783.99, freqEnd: 1046.5, duration: 0.28, type: "sine", volume: 0.15, delay: 0.2 });
+    }
   }
 
   global.SoundManager = SoundManager;

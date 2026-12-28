@@ -208,21 +208,54 @@
 
     <!-- ACTIVE GAME VIEW (entered when clicking Play) -->
     <section id="game-screen" class="screen screen--game" aria-label="Space Tether Game View" hidden>
-      <header class="hud">
-        <button id="btn-back" class="hud__btn" type="button">
-          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-            <path d="M15 18l-6-6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-          <span>Title</span>
-        </button>
+      <header class="hud" aria-label="Mission HUD">
+        <div class="hud__left">
+          <button id="btn-back" class="hud__btn" type="button">
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+              <path d="M15 18l-6-6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span>Title</span>
+          </button>
 
-        <div class="hud__status">
-          <span id="status-dot" class="status-dot" aria-hidden="true"></span>
-          <span id="hud-status-label">Thruster Ready</span>
+          <div class="hud__mission" aria-live="polite">
+            <div class="hud__mission-top">
+              <span id="hud-level" class="hud__level-badge">Level 1</span>
+              <span id="hud-status-pill" class="hud__mini-status">
+                <span id="status-dot" class="status-dot" aria-hidden="true"></span>
+                <span id="hud-status-label">Thruster Ready</span>
+              </span>
+            </div>
+            <div id="hud-objective" class="hud__objective">Collect rescue kits (0/3)</div>
+          </div>
+        </div>
+
+        <div class="hud__center">
+          <div class="hud__metric hud__metric--o2" aria-label="Oxygen level">
+            <div class="hud__metric-label">
+              <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+                <circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2" />
+                <circle cx="9.2" cy="9.2" r="1.7" fill="currentColor" opacity="0.7" />
+              </svg>
+              <span>O<sub>2</sub></span>
+            </div>
+            <div class="meter" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100" id="o2-meter">
+              <div id="o2-bar" class="meter__fill" style="width: 100%;"></div>
+            </div>
+            <span id="o2-value" class="hud__metric-value">100%</span>
+          </div>
+
+          <div id="rescue-chip" class="hud__metric hud__metric--rescue" aria-label="Collected rescue items">
+            <svg class="rescue-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+              <rect x="4" y="5" width="16" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="2" />
+              <path d="M12 8.5v7M8.5 12h7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
+            </svg>
+            <span class="hud__rescue-label">Rescue</span>
+            <span id="rescue-count" class="hud__metric-value">0 / 3</span>
+          </div>
         </div>
 
         <div class="hud__actions">
-          <button id="btn-reset" class="hud__btn" type="button" aria-label="Reset astronaut">
+          <button id="btn-reset" class="hud__btn" type="button" aria-label="Reset level">
             <span>Reset</span>
           </button>
           <button id="btn-hud-sound" class="hud__btn" type="button" aria-pressed="true" aria-label="Toggle sound">
@@ -230,6 +263,16 @@
           </button>
         </div>
       </header>
+
+      <!-- Lightweight non-blocking banner shown when all rescue items are collected & OUTPOST is reached -->
+      <div id="level-complete-banner" class="level-banner" role="status" aria-live="polite" hidden>
+        <div class="level-banner__content">
+          <span class="level-banner__badge">Mission Complete</span>
+          <span id="level-banner-title" class="level-banner__title">Level 1 Cleared</span>
+          <span class="level-banner__sub">All rescue kits secured &amp; delivered to Outpost.</span>
+        </div>
+        <button id="btn-replay-level" class="btn btn--primary btn--compact" type="button">Play Again</button>
+      </div>
 
       <div class="game-hint">
         <span id="player-state-label">On Platform</span>

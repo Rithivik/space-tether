@@ -15,14 +15,24 @@
   const btnCloseInstructions = document.getElementById("btn-close-instructions");
   const btnBack = document.getElementById("btn-back");
   const btnReset = document.getElementById("btn-reset");
+  const btnReplayLevel = document.getElementById("btn-replay-level");
   const btnHudSound = document.getElementById("btn-hud-sound");
 
   const soundIconOn = document.getElementById("sound-icon-on");
   const soundIconOff = document.getElementById("sound-icon-off");
   const soundLabel = document.getElementById("sound-label");
   const hudSoundLabel = document.getElementById("hud-sound-label");
+  const hudLevelEl = document.getElementById("hud-level");
+  const hudObjectiveEl = document.getElementById("hud-objective");
   const hudStatusLabel = document.getElementById("hud-status-label");
   const statusDot = document.getElementById("status-dot");
+  const o2Meter = document.getElementById("o2-meter");
+  const o2Bar = document.getElementById("o2-bar");
+  const o2Value = document.getElementById("o2-value");
+  const rescueChip = document.getElementById("rescue-chip");
+  const rescueCountEl = document.getElementById("rescue-count");
+  const levelBanner = document.getElementById("level-complete-banner");
+  const levelBannerTitle = document.getElementById("level-banner-title");
   const playerStateLabel = document.getElementById("player-state-label");
 
   const sound = new window.SoundManager();
@@ -42,10 +52,11 @@
   let shootingStars = [];
   let nextShootingStarTime = 2.8;
 
-  // Visual particles (thruster puffs, landing dust, respawn ring, swing trail)
+  // Visual particles (thruster puffs, landing dust, respawn ring, swing trail, popups)
   let particles = [];
   let rings = [];
   let swingTrail = [];
+  let floatingTexts = [];
 
   // Pointer & keyboard input
   const pointer = { x: 0, y: 0, normX: 0, normY: 0, active: false };
@@ -77,8 +88,19 @@
     { id: "a5", cx: 0.65, cy: 0.28, label: "A-05" },
   ];
 
+  // Rescue items to collect across the level
+  const RESCUE_LAYOUT = [
+    { id: "r1", cx: 0.36, cy: 0.61 },
+    { id: "r2", cx: 0.66, cy: 0.64 },
+    { id: "r3", cx: 0.23, cy: 0.32 },
+  ];
+
+  const currentLevel = 1;
+  let oxygen = 100;
+  let levelComplete = false;
   let platforms = [];
   let anchors = [];
+  let rescueItems = [];
   let nearestAnchor = null;
   let attachedAnchor = null;
   let tetherLength = 0;
@@ -183,6 +205,28 @@
     }
   }
 
+  function buildRescueItems() {
+    const prevById = new Map(rescueItems.map((it) => [it.id, it]));
+    rescueItems = RESCUE_LAYOUT.map((def, idx) => {
+      const prev = prevById.get(def.id);
+      return {
+        id: def.id,
+        x: Math.round(Math.max(48, Math.min(width - 48, width * def.cx))),
+        y: Math.round(Math.max(96, Math.min(height - 130, height * def.cy))),
+        collected: prev ? prev.collected : false,
+        phase: idx * 1.4,
+      };
+    });
+  }
+
+  function countCollectedRescues() {
+    let total = 0;
+    for (let i = 0; i < rescueItems.length; i++) {
+      if (rescueItems[i].collected) total++;
+    }
+    return total;
+  }
+
   function findPlatform(id) {
     return platforms.find((p) => p.id === id) || platforms[0];
   }
@@ -227,9 +271,15 @@
     reelWheelTarget = 0;
     swingMomentum = 0;
     releaseFlashTimer = 0;
+    oxygen = 100;
+    levelComplete = false;
+    rescueItems = [];
+    buildRescueItems();
+    levelBanner.hidden = true;
     particles = [];
     rings = [];
     swingTrail = [];
+    floatingTexts = [];
     placePlayerOnPlatform(findPlatform("start"), playSound);
   }
 
@@ -249,6 +299,7 @@
 
     buildPlatforms();
     buildAnchors();
+    buildRescueItems();
     generateStars();
 
     if (wasPlaying) {
@@ -335,6 +386,32 @@
   }
 
   function syncPlayerHUD() {
+    const collected = countCollectedRescues();
+    const total = rescueItems.length || RESCUE_LAYOUT.length;
+    const allCollected = collected >= total;
+
+    hudLevelEl.textContent = `Level ${currentLevel}`;
+    rescueCountEl.textContent = `${collected} / ${total}`;
+    rescueChip.classList.toggle("is-complete", allCollected);
+
+    if (levelComplete) {
+      hudObjectiveEl.textContent = "Level complete!";
+      hudObjectiveEl.classList.add("is-ready");
+    } else if (allCollected) {
+      hudObjectiveEl.textContent = "Reach the OUTPOST pad!";
+      hudObjectiveEl.classList.add("is-ready");
+    } else {
+      hudObjectiveEl.textContent = `Collect rescue kits (${collected}/${total})`;
+      hudObjectiveEl.classList.remove("is-ready");
+    }
+
+    const o2Rounded = Math.max(0, Math.min(100, Math.round(oxygen)));
+    o2Bar.style.width = `${o2Rounded}%`;
+    o2Value.textContent = `${o2Rounded}%`;
+    o2Meter.setAttribute("aria-valuenow", String(o2Rounded));
+    o2Bar.classList.toggle("is-critical", o2Rounded <= 20);
+    o2Bar.classList.toggle("is-low", o2Rounded > 20 && o2Rounded <= 40);
+
     if (attachedAnchor) {
       const bounds = getTetherBounds();
       const lengthPct = Math.round(((tetherLength - bounds.min) / Math.max(1, bounds.max - bounds.min)) * 100);
@@ -690,9 +767,13 @@
     resetToStart(true);
     btnReset.blur();
   });
+  btnReplayLevel.addEventListener("click", () => {
+    resetToStart(true);
+    btnReplayLevel.blur();
+  });
   btnBack.addEventListener("click", returnToTitle);
 
-  [btnPlay, btnInstructions, btnSound, btnBack, btnReset, btnHudSound].forEach((btn) => {
+  [btnPlay, btnInstructions, btnSound, btnBack, btnReset, btnReplayLevel, btnHudSound].forEach((btn) => {
     btn.addEventListener("mouseenter", () => sound.playHover());
   });
 
@@ -1102,7 +1183,32 @@
       attachedAnchor = null;
       tetherLength = 0;
       tetherTension = 0;
+      oxygen = Math.max(25, oxygen - 15);
       placePlayerOnPlatform(findPlatform(checkpointId), true);
+    }
+
+    // Complete the level when all rescue items are collected and astronaut lands on OUTPOST
+    if (
+      !levelComplete &&
+      player.grounded &&
+      player.currentPlatformId === "summit" &&
+      countCollectedRescues() >= rescueItems.length
+    ) {
+      levelComplete = true;
+      oxygen = 100;
+      levelBannerTitle.textContent = `Level ${currentLevel} Cleared`;
+      levelBanner.hidden = false;
+      rings.push({
+        x: player.x,
+        y: player.y - player.h * 0.5,
+        radius: 12,
+        maxRadius: 96,
+        alpha: 0.95,
+        color: "52, 211, 153",
+      });
+      spawnBurstParticles(player.x, player.y - player.h * 0.5, 0, -1, 22, "52, 211, 153", 55, 190);
+      spawnBurstParticles(player.x, player.y - player.h * 0.5, 0, -1, 14, "251, 191, 36", 45, 160);
+      sound.playLevelClear();
     }
 
     // Smooth walk cycle & squash/stretch recovery
@@ -1164,6 +1270,73 @@
     }
   }
 
+  function updateOxygen(dt) {
+    if (levelComplete) return;
+    if (player.grounded && player.currentPlatformId === "start") {
+      // Safe launch bay slowly refills oxygen
+      oxygen = Math.min(100, oxygen + 24 * dt);
+    } else if (player.grounded) {
+      // Slower drain while resting on any safe platform
+      oxygen = Math.max(0, oxygen - 0.85 * dt);
+    } else {
+      // Steady drain in open space
+      oxygen = Math.max(0, oxygen - 2.2 * dt);
+    }
+
+    if (oxygen <= 0) {
+      floatingTexts.push({
+        x: width * 0.5,
+        y: Math.max(110, height * 0.25),
+        text: "O₂ DEPLETED · RESPAWNED",
+        color: "#f87171",
+        life: 0,
+        maxLife: 1.5,
+      });
+      attachedAnchor = null;
+      tetherLength = 0;
+      tetherTension = 0;
+      oxygen = 100;
+      checkpointId = "start";
+      placePlayerOnPlatform(findPlatform("start"), true);
+    }
+  }
+
+  function updateRescueItems(dt) {
+    const px = player.x;
+    const py = player.y - player.h * 0.5;
+    const pickupRadius = 30 * scale;
+
+    for (let i = 0; i < rescueItems.length; i++) {
+      const it = rescueItems[i];
+      if (it.collected) continue;
+      const dist = Math.hypot(it.x - px, it.y - py);
+      if (dist <= pickupRadius) {
+        it.collected = true;
+        oxygen = Math.min(100, oxygen + 20);
+
+        spawnBurstParticles(it.x, it.y, 0, -0.5, 14, "251, 191, 36", 40, 145);
+        spawnBurstParticles(it.x, it.y, 0, -0.5, 8, "52, 211, 153", 30, 110);
+        rings.push({
+          x: it.x,
+          y: it.y,
+          radius: 8,
+          maxRadius: 46,
+          alpha: 0.9,
+          color: "251, 191, 36",
+        });
+        floatingTexts.push({
+          x: it.x,
+          y: it.y - 14,
+          text: "+1 RESCUE · +20% O₂",
+          color: "#fef08a",
+          life: 0,
+          maxLife: 1.25,
+        });
+        sound.playPickup();
+      }
+    }
+  }
+
   function updateEffects(dt) {
     for (let i = particles.length - 1; i >= 0; i--) {
       const pt = particles[i];
@@ -1191,6 +1364,15 @@
       swingTrail[i].life += dt;
       if (swingTrail[i].life >= swingTrail[i].maxLife) {
         swingTrail.splice(i, 1);
+      }
+    }
+
+    for (let i = floatingTexts.length - 1; i >= 0; i--) {
+      const ft = floatingTexts[i];
+      ft.life += dt;
+      ft.y -= 26 * dt;
+      if (ft.life >= ft.maxLife) {
+        floatingTexts.splice(i, 1);
       }
     }
   }
@@ -1359,12 +1541,14 @@
   }
 
   function drawPlatforms(time) {
+    const allRescuesCollected = rescueItems.length > 0 && countCollectedRescues() >= rescueItems.length;
     ctx.save();
     for (let i = 0; i < platforms.length; i++) {
       const p = platforms[i];
       const isActive = player.currentPlatformId === p.id;
       const isCheckpoint = checkpointId === p.id;
-      const accent = isActive ? "#34d399" : isCheckpoint ? "#38bdf8" : "#60a5fa";
+      const isExitReady = p.id === "summit" && allRescuesCollected && !levelComplete;
+      const accent = isExitReady ? "#34d399" : isActive ? "#34d399" : isCheckpoint ? "#38bdf8" : "#60a5fa";
       const bevel = 6;
 
       // Subtle under-glow halo
@@ -1417,10 +1601,84 @@
 
       // Platform ID label
       ctx.font = "600 10px \"Cascadia Code\", Consolas, ui-monospace, monospace";
-      ctx.fillStyle = isActive ? "rgba(167, 243, 208, 0.85)" : "rgba(148, 163, 184, 0.65)";
+      ctx.fillStyle = isExitReady
+        ? "rgba(167, 243, 208, 0.96)"
+        : isActive
+          ? "rgba(167, 243, 208, 0.85)"
+          : "rgba(148, 163, 184, 0.65)";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(p.label, p.x + p.w / 2, p.y + p.h * 0.6);
+      ctx.fillText(isExitReady ? "EXTRACT" : p.label, p.x + p.w / 2, p.y + p.h * 0.6);
+
+      // Glowing beacon above OUTPOST once all rescue kits are collected
+      if (isExitReady) {
+        const bx = p.x + p.w / 2;
+        const by = p.y - 24 - Math.sin(time * 4) * 5;
+        ctx.strokeStyle = "rgba(52, 211, 153, 0.9)";
+        ctx.lineWidth = 2.2;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        ctx.moveTo(bx - 8, by - 4);
+        ctx.lineTo(bx, by + 5);
+        ctx.lineTo(bx + 8, by - 4);
+        ctx.stroke();
+
+        ctx.font = "700 10px \"Cascadia Code\", Consolas, ui-monospace, monospace";
+        ctx.fillStyle = "#a7f3d0";
+        ctx.fillText("EXTRACT", bx, by - 14);
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawRescueItems(time) {
+    ctx.save();
+    for (let i = 0; i < rescueItems.length; i++) {
+      const it = rescueItems[i];
+      if (it.collected) continue;
+      const bob = Math.sin(time * 2.8 + it.phase) * 4.5;
+      const x = it.x;
+      const y = it.y + bob;
+      const pulse = 0.72 + 0.28 * Math.sin(time * 4.2 + it.phase);
+
+      // Soft warm beacon halo
+      const halo = ctx.createRadialGradient(x, y, 2, x, y, 28 * scale);
+      halo.addColorStop(0, `rgba(251, 191, 36, ${(0.38 * pulse).toFixed(3)})`);
+      halo.addColorStop(0.5, `rgba(52, 211, 153, ${(0.16 * pulse).toFixed(3)})`);
+      halo.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(x, y, 28 * scale, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Subtle orbiting ring
+      ctx.strokeStyle = `rgba(253, 224, 71, ${(0.55 * pulse).toFixed(3)})`;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(x, y, (14 + 2 * pulse) * scale, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Rescue supply pod (white rounded case with glowing cross)
+      const s = 17 * scale;
+      ctx.fillStyle = "#f8fafc";
+      ctx.strokeStyle = "#f59e0b";
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.roundRect(x - s / 2, y - s * 0.44, s, s * 0.88, 4 * scale);
+      ctx.fill();
+      ctx.stroke();
+
+      // Cross icon inside pod
+      ctx.strokeStyle = "#0ea5e9";
+      ctx.lineWidth = 2.4 * scale;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(x - 3.6 * scale, y);
+      ctx.lineTo(x + 3.6 * scale, y);
+      ctx.moveTo(x, y - 3.6 * scale);
+      ctx.lineTo(x, y + 3.6 * scale);
+      ctx.stroke();
     }
     ctx.restore();
   }
@@ -1834,6 +2092,18 @@
       ctx.arc(pt.x, pt.y, pt.radius * (0.4 + alpha * 0.6), 0, Math.PI * 2);
       ctx.fill();
     }
+
+    for (let i = 0; i < floatingTexts.length; i++) {
+      const ft = floatingTexts[i];
+      const alpha = Math.max(0, 1 - ft.life / ft.maxLife);
+      ctx.globalAlpha = alpha;
+      ctx.font = "700 11px \"Cascadia Code\", Consolas, ui-monospace, monospace";
+      ctx.fillStyle = ft.color;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(ft.text, ft.x, ft.y);
+      ctx.globalAlpha = 1;
+    }
     ctx.restore();
   }
 
@@ -2005,12 +2275,15 @@
     if (mode === "playing") {
       updatePlayer(dt);
       updateAnchors(dt);
+      updateRescueItems(dt);
+      updateOxygen(dt);
       syncPlayerHUD();
       updateEffects(dt);
       drawLaunchPreview();
       drawReleaseTrajectory();
       drawAnchors(time);
       drawPlatforms(time);
+      drawRescueItems(time);
       drawSwingTrail();
       drawTetherCable(time);
       drawEffects();
