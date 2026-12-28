@@ -14,7 +14,14 @@
   const btnSound = document.getElementById("btn-sound");
   const btnCloseInstructions = document.getElementById("btn-close-instructions");
   const btnBack = document.getElementById("btn-back");
+  const btnPause = document.getElementById("btn-pause");
   const btnReset = document.getElementById("btn-reset");
+  const btnResume = document.getElementById("btn-resume");
+  const btnPauseRestart = document.getElementById("btn-pause-restart");
+  const btnPauseMenu = document.getElementById("btn-pause-menu");
+  const pauseModal = document.getElementById("pause-modal");
+  const pauseTitle = document.getElementById("pause-title");
+  const pauseStats = document.getElementById("pause-stats");
   const btnReplayLevel = document.getElementById("btn-replay-level");
   const btnNextLevel = document.getElementById("btn-next-level");
   const btnSelectL1 = document.getElementById("btn-select-l1");
@@ -90,6 +97,8 @@
 
   // Application state: "title" | "playing"
   let mode = "title";
+  let isPaused = false;
+  let simTime = 0;
   let lastFocusBeforeModal = null;
 
   // Viewport sizing & horizontal camera scroll (used on longer routes like Level 3)
@@ -748,6 +757,48 @@
     transitionProgressFill.style.width = "0%";
   }
 
+  function updatePauseSummary() {
+    const cfg = getLevelConfig();
+    const cp = getCheckpoint(checkpointId);
+    const collected = countCollectedRescues();
+    const total = rescueItems.length || cfg.rescues.length;
+    pauseTitle.textContent = cfg.name;
+    pauseStats.textContent = `O₂ ${Math.round(oxygen)}% · SHD ${Math.round(shield)}% · Rescue ${collected}/${total} · ${cp ? cp.code : "CP-1"}`;
+  }
+
+  function pauseGame() {
+    if (mode !== "playing" || isPaused) return;
+    // Cancel any pending auto-transition so the game doesn't swap levels behind the pause menu
+    if (transitionDelayTimer || transitionAutoTimer) {
+      cancelLevelTransition();
+    }
+    isPaused = true;
+    keys.left = false;
+    keys.right = false;
+    keys.up = false;
+    keys.down = false;
+    keys.jumpHeld = false;
+    updatePauseSummary();
+    btnPause.setAttribute("aria-pressed", "true");
+    pauseModal.hidden = false;
+    sound.playClick();
+    btnResume.focus();
+  }
+
+  function resumeGame() {
+    if (!isPaused) return;
+    isPaused = false;
+    btnPause.setAttribute("aria-pressed", "false");
+    pauseModal.hidden = true;
+    sound.playClick();
+  }
+
+  function togglePause() {
+    if (mode !== "playing") return;
+    if (isPaused) resumeGame();
+    else pauseGame();
+  }
+
   function startLevelTransition(fromLevel, toLevel) {
     cancelLevelTransition();
     transitionFromLevel = fromLevel;
@@ -903,6 +954,9 @@
 
   function resetToStart(playSound = false) {
     cancelLevelTransition();
+    isPaused = false;
+    btnPause.setAttribute("aria-pressed", "false");
+    pauseModal.hidden = true;
     checkpointId = "start";
     checkpointOrder = 0;
     cameraX = 0;
@@ -1362,6 +1416,9 @@
   function returnToTitle() {
     sound.playClick();
     mode = "title";
+    isPaused = false;
+    btnPause.setAttribute("aria-pressed", "false");
+    pauseModal.hidden = true;
     cancelLevelTransition();
     hideRespawnNotice();
     attachedAnchor = null;
@@ -1669,6 +1726,22 @@
     loadLevel(3, false);
     btnHudL3.blur();
   });
+  btnPause.addEventListener("click", () => {
+    togglePause();
+    btnPause.blur();
+  });
+  btnResume.addEventListener("click", resumeGame);
+  btnPauseRestart.addEventListener("click", () => {
+    resumeGame();
+    resetToStart(true);
+    btnPauseRestart.blur();
+  });
+  btnPauseMenu.addEventListener("click", () => {
+    returnToTitle();
+  });
+  document.querySelectorAll("[data-resume-game]").forEach((el) => {
+    el.addEventListener("click", resumeGame);
+  });
   btnBack.addEventListener("click", returnToTitle);
   btnDismissNotice.addEventListener("click", hideRespawnNotice);
 
@@ -1683,7 +1756,11 @@
     btnHudL1,
     btnHudL2,
     btnHudL3,
+    btnPause,
     btnReset,
+    btnResume,
+    btnPauseRestart,
+    btnPauseMenu,
     btnReplayLevel,
     btnNextLevel,
     btnTransitionReplay,
@@ -1714,7 +1791,7 @@
   });
 
   canvas.addEventListener("pointerdown", (event) => {
-    if (mode === "playing") {
+    if (mode === "playing" && !isPaused) {
       pointer.x = event.clientX;
       pointer.y = event.clientY;
       triggerLaunch(event.clientX + cameraX, event.clientY);
@@ -1724,7 +1801,7 @@
   window.addEventListener(
     "wheel",
     (event) => {
-      if (mode !== "playing" || !attachedAnchor) return;
+      if (mode !== "playing" || isPaused || !attachedAnchor) return;
       event.preventDefault();
       // Wheel up (negative deltaY) reels IN; wheel down reels OUT
       const step = Math.sign(event.deltaY) * 26 * scale;
@@ -1738,12 +1815,19 @@
       if (!instructionsModal.hidden) {
         closeInstructions();
       } else if (mode === "playing") {
-        returnToTitle();
+        togglePause();
       }
       return;
     }
 
-    if (mode !== "playing") return;
+    if (mode === "playing" && (event.key === "p" || event.key === "P")) {
+      if (!event.repeat) {
+        togglePause();
+      }
+      return;
+    }
+
+    if (mode !== "playing" || isPaused) return;
 
     if (event.key === "ArrowLeft" || event.key === "a" || event.key === "A") {
       keys.left = true;
@@ -4597,24 +4681,29 @@
   function frame(timestamp) {
     const dt = Math.min(0.05, (timestamp - lastTimestamp) / 1000);
     lastTimestamp = timestamp;
-    const time = timestamp / 1000;
+    if (!isPaused) {
+      simTime += dt;
+    }
+    const time = simTime;
 
     drawBackground(time);
-    updateAndDrawStars(dt, time);
+    updateAndDrawStars(isPaused ? 0 : dt, time);
 
     if (mode === "playing") {
-      updateAnchorPositions(time);
-      updatePlayer(dt);
-      updateCamera(dt);
-      updateAnchors(dt);
-      updateRescueItems(dt);
-      updateDebris(dt, time);
-      updateOxygen(dt);
-      syncPlayerHUD();
-      updateEffects(dt);
+      if (!isPaused) {
+        updateAnchorPositions(time);
+        updatePlayer(dt);
+        updateCamera(dt);
+        updateAnchors(dt);
+        updateRescueItems(dt);
+        updateDebris(dt, time);
+        updateOxygen(dt);
+        syncPlayerHUD();
+        updateEffects(dt);
+      }
 
       ctx.save();
-      if (shakeTimer > 0) {
+      if (shakeTimer > 0 && !isPaused) {
         const mag = (shakeTimer / 0.3) * 6 * scale;
         ctx.translate((Math.random() - 0.5) * mag * 2, (Math.random() - 0.5) * mag * 2);
       }

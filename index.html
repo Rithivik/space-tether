@@ -293,8 +293,15 @@
             <button id="btn-hud-l2" class="hud__mini-btn" type="button" aria-pressed="false" title="Level 2: Debris Field">L2</button>
             <button id="btn-hud-l3" class="hud__mini-btn" type="button" aria-pressed="false" title="Level 3: Final Rescue">L3</button>
           </div>
-          <button id="btn-reset" class="hud__btn" type="button" aria-label="Reset level">
-            <span>Reset</span>
+          <button id="btn-pause" class="hud__btn" type="button" aria-label="Pause game" aria-pressed="false">
+            <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+              <rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor" />
+              <rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor" />
+            </svg>
+            <span>Pause</span>
+          </button>
+          <button id="btn-reset" class="hud__btn" type="button" aria-label="Restart level">
+            <span>Restart</span>
           </button>
           <button id="btn-hud-sound" class="hud__btn" type="button" aria-pressed="true" aria-label="Toggle sound">
             <span id="hud-sound-label">Sound: On</span>
@@ -462,10 +469,46 @@
         </div>
       </div>
 
+      <!-- Pause menu overlay with Resume, Restart Level, and Return to Menu -->
+      <div id="pause-modal" class="pause-overlay" role="dialog" aria-modal="true" aria-labelledby="pause-title" hidden>
+        <div class="pause-overlay__backdrop" data-resume-game></div>
+        <div class="pause-card">
+          <span class="pause-card__badge">Paused</span>
+          <h2 id="pause-title" class="pause-card__title">Level 1 · Training Orbit</h2>
+          <p id="pause-stats" class="pause-card__stats">O₂ 100% · SHD 100% · CP-1</p>
+
+          <div class="pause-card__menu">
+            <button id="btn-resume" class="btn btn--primary" type="button">
+              <svg class="btn__icon" viewBox="0 0 24 24" aria-hidden="true">
+                <polygon points="7,5 19,12 7,19" fill="currentColor" />
+              </svg>
+              <span>Resume</span>
+            </button>
+
+            <button id="btn-pause-restart" class="btn btn--secondary" type="button">
+              <svg class="btn__icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 12a8 8 0 1 0 2.3-5.6L4 8.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M4 4v4.7h4.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <span>Restart Level</span>
+            </button>
+
+            <button id="btn-pause-menu" class="btn btn--secondary" type="button">
+              <svg class="btn__icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M15 18l-6-6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <span>Return to Menu</span>
+            </button>
+          </div>
+
+          <p class="pause-card__hint">Press <strong>P</strong> or <strong>Esc</strong> to resume</p>
+        </div>
+      </div>
+
       <div class="game-hint">
         <span id="player-state-label">On Platform</span>
         <span class="game-hint__sep" aria-hidden="true">&middot;</span>
-        <span>A/D Move/Swing &middot; Space/W/&uarr; Jump &middot; Shift/Click Launch &middot; E Tether &middot; W/S Reel &middot; R Reset &middot; Esc Title</span>
+        <span>A/D Move/Swing &middot; Space Jump &middot; Shift/Click Launch &middot; E Tether &middot; W/S Reel &middot; P/Esc Pause &middot; R Restart</span>
       </div>
     </section>
   </main>
