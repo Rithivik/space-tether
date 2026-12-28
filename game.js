@@ -76,6 +76,14 @@
   const levelBannerBadge = document.getElementById("level-banner-badge");
   const levelBannerTitle = document.getElementById("level-banner-title");
   const levelBannerSub = document.getElementById("level-banner-sub");
+  const levelTransition = document.getElementById("level-transition");
+  const transitionBadge = document.getElementById("transition-badge");
+  const transitionTitle = document.getElementById("transition-title");
+  const transitionNext = document.getElementById("transition-next");
+  const transitionDesc = document.getElementById("transition-desc");
+  const transitionProgressFill = document.getElementById("transition-progress-fill");
+  const btnTransitionReplay = document.getElementById("btn-transition-replay");
+  const btnTransitionNow = document.getElementById("btn-transition-now");
   const playerStateLabel = document.getElementById("player-state-label");
 
   const sound = new window.SoundManager();
@@ -316,6 +324,10 @@
   let checkpointId = "start";
   let checkpointOrder = 0;
   let noticeTimer = null;
+  let transitionDelayTimer = null;
+  let transitionAutoTimer = null;
+  let transitionTargetLevel = null;
+  let transitionFromLevel = null;
 
   function getTetherBounds() {
     return {
@@ -720,6 +732,77 @@
     respawnNotice.hidden = true;
   }
 
+  function cancelLevelTransition() {
+    if (transitionDelayTimer) {
+      window.clearTimeout(transitionDelayTimer);
+      transitionDelayTimer = null;
+    }
+    if (transitionAutoTimer) {
+      window.clearTimeout(transitionAutoTimer);
+      transitionAutoTimer = null;
+    }
+    transitionTargetLevel = null;
+    transitionFromLevel = null;
+    levelTransition.hidden = true;
+    transitionProgressFill.style.transition = "none";
+    transitionProgressFill.style.width = "0%";
+  }
+
+  function startLevelTransition(fromLevel, toLevel) {
+    cancelLevelTransition();
+    transitionFromLevel = fromLevel;
+    transitionTargetLevel = toLevel;
+
+    const meta =
+      toLevel === 2
+        ? {
+            badge: "Training Complete · 7/7",
+            title: "Level 1 Complete",
+            next: "Next: Level 2 · Debris Field",
+            desc: "Activate the route beacon, swing from a moving anchor, dodge visible debris & repair the damaged shuttle.",
+          }
+        : {
+            badge: "Shuttle Online · 7/7",
+            title: "Level 2 Complete",
+            next: "Next: Level 3 · Final Rescue",
+            desc: "Navigate a longer orbital route, collect rescue capsules, pass the narrow approach & rescue the stranded pilot.",
+          };
+
+    // Brief celebratory pause before presenting the transition overlay
+    transitionDelayTimer = window.setTimeout(() => {
+      transitionDelayTimer = null;
+      if (mode !== "playing" || !levelComplete) return;
+
+      levelBanner.hidden = true;
+      transitionBadge.textContent = meta.badge;
+      transitionTitle.textContent = meta.title;
+      transitionNext.textContent = meta.next;
+      transitionDesc.textContent = meta.desc;
+      btnTransitionReplay.textContent = `Replay L${fromLevel}`;
+      btnTransitionNow.textContent = `Enter Level ${toLevel}`;
+
+      transitionProgressFill.style.transition = "none";
+      transitionProgressFill.style.width = "0%";
+      levelTransition.hidden = false;
+      btnTransitionNow.focus();
+
+      // Trigger smooth fill on next paint
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          transitionProgressFill.style.transition = "width 2500ms linear";
+          transitionProgressFill.style.width = "100%";
+        });
+      });
+
+      transitionAutoTimer = window.setTimeout(() => {
+        transitionAutoTimer = null;
+        if (mode === "playing" && transitionTargetLevel === toLevel) {
+          loadLevel(toLevel, true);
+        }
+      }, 2550);
+    }, 850);
+  }
+
   function findPlatform(id) {
     return platforms.find((p) => p.id === id) || platforms[0];
   }
@@ -809,6 +892,7 @@
   }
 
   function loadLevel(levelNum, playSound = false) {
+    cancelLevelTransition();
     currentLevel = LEVELS[levelNum] ? levelNum : 1;
     cameraX = 0;
     syncLevelSelectors();
@@ -818,6 +902,7 @@
   }
 
   function resetToStart(playSound = false) {
+    cancelLevelTransition();
     checkpointId = "start";
     checkpointOrder = 0;
     cameraX = 0;
@@ -1277,6 +1362,7 @@
   function returnToTitle() {
     sound.playClick();
     mode = "title";
+    cancelLevelTransition();
     hideRespawnNotice();
     attachedAnchor = null;
     tetherLength = 0;
@@ -1543,6 +1629,16 @@
     loadLevel(next, true);
     btnNextLevel.blur();
   });
+  btnTransitionReplay.addEventListener("click", () => {
+    const target = transitionFromLevel || currentLevel;
+    loadLevel(target, true);
+    btnTransitionReplay.blur();
+  });
+  btnTransitionNow.addEventListener("click", () => {
+    const target = transitionTargetLevel || (currentLevel < 3 ? currentLevel + 1 : 1);
+    loadLevel(target, true);
+    btnTransitionNow.blur();
+  });
   btnSelectL1.addEventListener("click", () => {
     sound.playClick();
     currentLevel = 1;
@@ -1590,6 +1686,8 @@
     btnReset,
     btnReplayLevel,
     btnNextLevel,
+    btnTransitionReplay,
+    btnTransitionNow,
     btnHudSound,
   ].forEach((btn) => {
     btn.addEventListener("mouseenter", () => sound.playHover());
@@ -2083,6 +2181,7 @@
         spawnBurstParticles(dockingBeacon.x, dockingBeacon.y - 26 * scale, 0, -1, 24, "52, 211, 153", 55, 190);
         spawnBurstParticles(player.x, player.y - player.h * 0.5, 0, -1, 16, "251, 191, 36", 45, 160);
         sound.playLevelClear();
+        startLevelTransition(1, 2);
       }
     }
 
@@ -2142,6 +2241,7 @@
         spawnBurstParticles(shuttle.x, shuttle.y - 18 * scale, 0, -1, 20, "52, 211, 153", 50, 180);
         sound.playRepair();
         sound.playLevelClear();
+        startLevelTransition(2, 3);
       }
     }
 

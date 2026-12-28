@@ -1069,6 +1069,109 @@ body {
   display: none;
 }
 
+/* Level-to-Level Transition Screen */
+.transition-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  pointer-events: auto;
+  background: rgba(2, 6, 23, 0.72);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  animation: fadeIn 220ms ease-out;
+}
+
+.transition-overlay[hidden] {
+  display: none;
+}
+
+.transition-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: min(460px, 100%);
+  padding: 28px 28px 24px;
+  border-radius: 20px;
+  border: 1px solid rgba(52, 211, 153, 0.52);
+  background: rgba(8, 17, 36, 0.94);
+  text-align: center;
+  box-shadow:
+    0 24px 64px rgba(0, 0, 0, 0.7),
+    0 0 42px rgba(52, 211, 153, 0.16);
+  animation: popIn 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.transition-card__badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(52, 211, 153, 0.16);
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  color: #6ee7b7;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.transition-card__title {
+  margin: 4px 0 0;
+  font-size: 1.55rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #f8fafc;
+}
+
+.transition-card__next {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent-cyan-bright);
+}
+
+.transition-card__desc {
+  margin: 0 0 6px;
+  font-size: 0.86rem;
+  line-height: 1.48;
+  color: var(--text-secondary);
+}
+
+.transition-progress {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(30, 41, 59, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  overflow: hidden;
+  margin: 6px 0 10px;
+}
+
+.transition-progress__fill {
+  width: 0%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #34d399 0%, #38bdf8 100%);
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.5);
+  transition: width 2500ms linear;
+}
+
+.transition-card__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
 @keyframes criticalPulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.58; }

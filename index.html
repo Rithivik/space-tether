@@ -445,6 +445,23 @@
         </div>
       </div>
 
+      <!-- Short animated transition screen shown between levels (L1 → L2, L2 → L3) -->
+      <div id="level-transition" class="transition-overlay" role="dialog" aria-live="polite" aria-labelledby="transition-title" hidden>
+        <div class="transition-card">
+          <span id="transition-badge" class="transition-card__badge">Sector Cleared</span>
+          <h2 id="transition-title" class="transition-card__title">Level 1 Complete</h2>
+          <p id="transition-next" class="transition-card__next">Preparing Level 2: Debris Field</p>
+          <p id="transition-desc" class="transition-card__desc"></p>
+          <div class="transition-progress" aria-hidden="true">
+            <div id="transition-progress-fill" class="transition-progress__fill"></div>
+          </div>
+          <div class="transition-card__actions">
+            <button id="btn-transition-replay" class="btn btn--secondary btn--compact" type="button">Replay</button>
+            <button id="btn-transition-now" class="btn btn--primary btn--compact" type="button">Continue Now</button>
+          </div>
+        </div>
+      </div>
+
       <div class="game-hint">
         <span id="player-state-label">On Platform</span>
         <span class="game-hint__sep" aria-hidden="true">&middot;</span>
