@@ -119,6 +119,7 @@
   let rings = [];
   let swingTrail = [];
   let floatingTexts = [];
+  let pickupAnims = [];
 
   // Pointer & keyboard input
   const pointer = { x: 0, y: 0, normX: 0, normY: 0, active: false };
@@ -321,6 +322,7 @@
   let attachedAnchor = null;
   let tetherLength = 0;
   let tetherTension = 0;
+  let tetherLatchAnim = 1;
   let reelVelocity = 0;
   let reelWheelTarget = 0;
   let reelSoundTimer = 0;
@@ -328,6 +330,8 @@
   let releaseFlashTimer = 0;
   let whooshCooldown = 0;
   let prevVyForWhoosh = 0;
+  let dockAnim = 0;
+  let shuttleVisualTilt = 0.12;
   let lastLockedAnchorId = null;
   let anchorLockCooldown = 0;
   let checkpointId = "start";
@@ -375,6 +379,8 @@
     launchReady: true,
     launchAnimTimer: 0,
     walkPhase: 0,
+    airBlend: 0,
+    visualTilt: 0,
     squashX: 1,
     squashY: 1,
     respawnFade: 1,
@@ -1015,6 +1021,10 @@
     rings = [];
     swingTrail = [];
     floatingTexts = [];
+    pickupAnims = [];
+    tetherLatchAnim = 1;
+    dockAnim = 0;
+    shuttleVisualTilt = 0.12;
     syncLevelSelectors();
     placePlayerOnCheckpoint(getCheckpoint("start"), playSound);
   }
@@ -1474,6 +1484,7 @@
     const dist = Math.hypot(dx, dy);
     tetherLength = Math.max(bounds.min, Math.min(bounds.max, Math.max(66 * scale, dist)));
     tetherTension = 0.25;
+    tetherLatchAnim = 0;
     reelVelocity = 0;
     reelWheelTarget = 0;
     reelSoundTimer = 0;
@@ -2395,12 +2406,25 @@
       }
     }
 
-    // Smooth walk cycle & squash/stretch recovery
+    // Smooth walk cycle, air-pose blend & squash/stretch recovery
     if (player.grounded && Math.abs(player.vx) > 12) {
       player.walkPhase += Math.abs(player.vx) * dt * 0.065;
     } else {
-      player.walkPhase *= 0.85;
+      player.walkPhase *= Math.pow(0.82, dt * 60);
     }
+
+    const targetAir = player.grounded ? 0 : 1;
+    player.airBlend += (targetAir - player.airBlend) * Math.min(1, dt * 10);
+
+    let targetTilt = Math.max(-0.2, Math.min(0.2, player.vx * 0.00052));
+    if (attachedAnchor && !player.grounded) {
+      const dx = player.x - attachedAnchor.x;
+      const dy = player.y - player.h * 0.52 - attachedAnchor.y;
+      if (dy > 12) {
+        targetTilt = Math.max(-0.48, Math.min(0.48, Math.atan2(-dx, dy) * 0.52));
+      }
+    }
+    player.visualTilt += (targetTilt - player.visualTilt) * Math.min(1, dt * 11);
 
     player.squashX += (1 - player.squashX) * Math.min(1, dt * 12);
     player.squashY += (1 - player.squashY) * Math.min(1, dt * 12);
@@ -2518,6 +2542,13 @@
       if (dist <= pickupRadius) {
         it.collected = true;
         oxygen = Math.min(100, oxygen + 20);
+        pickupAnims.push({
+          x: it.x,
+          y: it.y,
+          color: currentLevel === 3 ? "#34d399" : "#fbbf24",
+          life: 0,
+          maxLife: 0.28,
+        });
 
         spawnBurstParticles(it.x, it.y, 0, -0.5, 14, "251, 191, 36", 40, 145);
         spawnBurstParticles(it.x, it.y, 0, -0.5, 8, "52, 211, 153", 30, 110);
@@ -2552,6 +2583,13 @@
       if (cellDist <= 32 * scale) {
         cell.collected = true;
         oxygen = Math.min(100, oxygen + 35);
+        pickupAnims.push({
+          x: cell.x,
+          y: cell.y,
+          color: "#38bdf8",
+          life: 0,
+          maxLife: 0.28,
+        });
         if (currentLevel === 1) {
           markObjective("oxygenCell", "✓ O₂ CELL (+35%)");
         } else {
@@ -2587,6 +2625,13 @@
       const rDist = Math.hypot(repairKit.x - px, repairKit.y - py);
       if (rDist <= 34 * scale) {
         repairKit.collected = true;
+        pickupAnims.push({
+          x: repairKit.x,
+          y: repairKit.y,
+          color: "#fbbf24",
+          life: 0,
+          maxLife: 0.3,
+        });
         markL2Objective("repairKit", "✓ REPAIR KIT ACQUIRED", false);
         spawnBurstParticles(repairKit.x, repairKit.y, 0, -0.6, 20, "251, 191, 36", 45, 165);
         spawnBurstParticles(repairKit.x, repairKit.y, 0, -0.6, 10, "56, 189, 248", 35, 120);
@@ -2729,6 +2774,30 @@
   }
 
   function updateEffects(dt) {
+    // Smoothly advance tether latch shoot-out animation
+    if (attachedAnchor && tetherLatchAnim < 1) {
+      tetherLatchAnim = Math.min(1, tetherLatchAnim + dt * 7.2);
+    }
+
+    // Smoothly advance docking lock & shuttle upright animations
+    if (levelComplete) {
+      dockAnim = Math.min(1, dockAnim + dt * 2.2);
+    } else {
+      dockAnim = Math.max(0, dockAnim - dt * 3);
+    }
+    const targetShuttleTilt = l2Objectives.dockedShuttle ? 0 : 0.12;
+    shuttleVisualTilt += (targetShuttleTilt - shuttleVisualTilt) * Math.min(1, dt * 4.5);
+
+    for (let i = pickupAnims.length - 1; i >= 0; i--) {
+      const pa = pickupAnims[i];
+      pa.life += dt;
+      // Gently glide absorbed collectible toward the astronaut
+      pa.x += (player.x - pa.x) * Math.min(1, dt * 10);
+      pa.y += (player.y - player.h * 0.5 - pa.y) * Math.min(1, dt * 10);
+      if (pa.life >= pa.maxLife) {
+        pickupAnims.splice(i, 1);
+      }
+    }
     for (let i = particles.length - 1; i >= 0; i--) {
       const pt = particles[i];
       pt.life += dt;
@@ -3226,16 +3295,21 @@
     ctx.arc(bx, headY, ringR, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Subtle docking beam linking player to beacon once complete
-    if (done) {
-      ctx.strokeStyle = "rgba(52, 211, 153, 0.55)";
-      ctx.lineWidth = 2.5;
+    // Subtle docking beam linking player to beacon once complete (smoothly extends)
+    if (done && dockAnim > 0.02) {
+      const beamEase = 1 - Math.pow(1 - dockAnim, 3);
+      const ex = player.x + (bx - player.x) * beamEase;
+      const ey = player.y - player.h * 0.5 + (headY - (player.y - player.h * 0.5)) * beamEase;
+      ctx.strokeStyle = `rgba(52, 211, 153, ${(0.6 * beamEase).toFixed(3)})`;
+      ctx.lineWidth = 2.4;
       ctx.setLineDash([5, 5]);
+      ctx.lineDashOffset = -time * 18;
       ctx.beginPath();
-      ctx.moveTo(bx, headY);
-      ctx.lineTo(player.x, player.y - player.h * 0.5);
+      ctx.moveTo(player.x, player.y - player.h * 0.5);
+      ctx.lineTo(ex, ey);
       ctx.stroke();
       ctx.setLineDash([]);
+      ctx.lineDashOffset = 0;
     }
 
     // Beacon base & mast
@@ -3552,7 +3626,7 @@
     const sx = shuttle.x;
     const sy = shuttle.y;
     const repaired = l2Objectives.dockedShuttle;
-    const tilt = repaired ? 0 : 0.12;
+    const tilt = shuttleVisualTilt;
     const blink = 0.5 + 0.5 * Math.sin(time * (repaired ? 2.4 : 7));
 
     ctx.save();
@@ -4286,17 +4360,23 @@
     if (!attachedAnchor) return;
 
     const a = attachedAnchor;
-    const ax = a.x;
-    const ay = a.y + Math.sin(time * 1.8 + a.phase) * 2.2;
+    const fullAx = a.x;
+    const fullAy = a.y + Math.sin(time * 1.8 + a.phase) * 2.2;
     const bx = player.x - player.facing * 7 * scale;
     const by = player.y - player.h * 0.56 * scale;
+
+    // Ease cable smoothly from backpack clasp out to anchor on initial latch
+    const latchEase = 1 - Math.pow(1 - tetherLatchAnim, 3);
+    const ax = bx + (fullAx - bx) * latchEase;
+    const ay = by + (fullAy - by) * latchEase;
 
     const dist = Math.hypot(bx - ax, by - ay);
     const slack = Math.max(0, tetherLength - dist);
     const sag = Math.min(34 * scale, slack * 0.45 * (1 - tetherTension * 0.85));
+    const swayWave = Math.sin(time * 6.5) * 2.6 * scale * (1 - tetherTension);
 
-    const ctrlX = (ax + bx) * 0.5;
-    const ctrlY = (ay + by) * 0.5 + sag;
+    const ctrlX = (ax + bx) * 0.5 + swayWave * 0.4;
+    const ctrlY = (ay + by) * 0.5 + sag + swayWave;
 
     ctx.save();
 
@@ -4481,6 +4561,25 @@
       ctx.fill();
     }
 
+    for (let i = 0; i < pickupAnims.length; i++) {
+      const pa = pickupAnims[i];
+      const t = pa.life / pa.maxLife;
+      const ease = 1 - t;
+      const r = (9 + t * 14) * scale;
+      ctx.globalAlpha = ease * 0.9;
+      ctx.strokeStyle = pa.color;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(pa.x, pa.y, r, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(pa.x, pa.y, Math.max(1.2, 5 * ease * scale), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+
     for (let i = 0; i < floatingTexts.length; i++) {
       const ft = floatingTexts[i];
       const alpha = Math.max(0, 1 - ft.life / ft.maxLife);
@@ -4509,21 +4608,14 @@
 
     ctx.translate(player.x, player.y);
 
-    // Subtle tilt follows swing cable angle when tethered & airborne, else velocity
-    let tilt = Math.max(-0.22, Math.min(0.22, player.vx * 0.00055));
-    if (attachedAnchor && !player.grounded) {
-      const dx = player.x - attachedAnchor.x;
-      const dy = player.y - player.h * 0.52 - attachedAnchor.y;
-      if (dy > 12) {
-        const cableTilt = Math.atan2(-dx, dy) * 0.55;
-        tilt = Math.max(-0.52, Math.min(0.52, cableTilt));
-      }
-    }
-    ctx.rotate(tilt);
+    // Smoothly eased body tilt (ground lean / airborne swing angle)
+    ctx.rotate(player.visualTilt);
     ctx.scale(player.facing * player.squashX * scale, player.squashY * scale);
 
+    const idleBreath = player.grounded && Math.abs(player.vx) <= 12 ? Math.sin(time * 2.4) * 0.85 : 0;
     const stride = player.grounded && Math.abs(player.vx) > 12 ? Math.sin(player.walkPhase) : 0;
-    const airTuck = player.grounded ? 0 : -1.5;
+    const airTuck = -2.2 * player.airBlend;
+    ctx.translate(0, idleBreath);
 
     // Subtle thruster flame on backpack during launch boost
     if (player.launchAnimTimer > 0) {
