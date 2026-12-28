@@ -147,10 +147,13 @@
 
         <div class="level-select" role="group" aria-label="Choose starting level">
           <button id="btn-select-l1" class="level-pill is-selected" type="button" aria-pressed="true">
-            L1: Training Orbit
+            L1: Training
           </button>
           <button id="btn-select-l2" class="level-pill" type="button" aria-pressed="false">
-            L2: Debris Field
+            L2: Debris
+          </button>
+          <button id="btn-select-l3" class="level-pill" type="button" aria-pressed="false">
+            L3: Final Rescue
           </button>
         </div>
       </div>
@@ -288,6 +291,7 @@
           <div class="hud__level-switch" role="group" aria-label="Switch level">
             <button id="btn-hud-l1" class="hud__mini-btn is-active" type="button" aria-pressed="true" title="Level 1: Training Orbit">L1</button>
             <button id="btn-hud-l2" class="hud__mini-btn" type="button" aria-pressed="false" title="Level 2: Debris Field">L2</button>
+            <button id="btn-hud-l3" class="hud__mini-btn" type="button" aria-pressed="false" title="Level 3: Final Rescue">L3</button>
           </div>
           <button id="btn-reset" class="hud__btn" type="button" aria-label="Reset level">
             <span>Reset</span>
@@ -372,6 +376,26 @@
           <span class="training-step__check" aria-hidden="true">7</span>
           <span>Shuttle</span>
         </span>
+      </nav>
+
+      <!-- Checklist & route progress for Level 3: Final Rescue -->
+      <nav id="rescue-bar" class="training-bar" aria-label="Level 3 Objectives" hidden>
+        <span id="l3-hub" class="training-step is-active">
+          <span class="training-step__check" aria-hidden="true">1</span>
+          <span>Comms Hub</span>
+        </span>
+        <span class="training-sep" aria-hidden="true">&rsaquo;</span>
+        <span id="l3-capsules" class="training-step">
+          <span class="training-step__check" aria-hidden="true">2</span>
+          <span id="l3-capsules-label">Capsules 0/4</span>
+        </span>
+        <span class="training-sep" aria-hidden="true">&rsaquo;</span>
+        <span id="l3-dock" class="training-step">
+          <span class="training-step__check" aria-hidden="true">3</span>
+          <span>Final Docking Bay</span>
+        </span>
+        <span class="training-sep" aria-hidden="true">&middot;</span>
+        <span id="l3-route-pct" class="route-badge">Route 0%</span>
       </nav>
       <!-- Non-blocking notice explaining why the astronaut returned to the latest checkpoint -->
       <div id="respawn-notice" class="respawn-notice" role="status" aria-live="polite" hidden>

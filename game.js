@@ -19,8 +19,10 @@
   const btnNextLevel = document.getElementById("btn-next-level");
   const btnSelectL1 = document.getElementById("btn-select-l1");
   const btnSelectL2 = document.getElementById("btn-select-l2");
+  const btnSelectL3 = document.getElementById("btn-select-l3");
   const btnHudL1 = document.getElementById("btn-hud-l1");
   const btnHudL2 = document.getElementById("btn-hud-l2");
+  const btnHudL3 = document.getElementById("btn-hud-l3");
   const btnHudSound = document.getElementById("btn-hud-sound");
 
   const soundIconOn = document.getElementById("sound-icon-on");
@@ -41,6 +43,7 @@
   const rescueCountEl = document.getElementById("rescue-count");
   const trainingBar = document.getElementById("training-bar");
   const debrisBar = document.getElementById("debris-bar");
+  const rescueBar = document.getElementById("rescue-bar");
   const objMoveEl = document.getElementById("obj-move");
   const objFindEl = document.getElementById("obj-find");
   const objAttachEl = document.getElementById("obj-attach");
@@ -55,6 +58,11 @@
   const l2RepairItemEl = document.getElementById("l2-repair-item");
   const l2SecondAnchorEl = document.getElementById("l2-second-anchor");
   const l2ShuttleEl = document.getElementById("l2-shuttle");
+  const l3HubEl = document.getElementById("l3-hub");
+  const l3CapsulesEl = document.getElementById("l3-capsules");
+  const l3CapsulesLabelEl = document.getElementById("l3-capsules-label");
+  const l3DockEl = document.getElementById("l3-dock");
+  const l3RoutePctEl = document.getElementById("l3-route-pct");
   const checkpointLabelEl = document.getElementById("checkpoint-label");
   const respawnNotice = document.getElementById("respawn-notice");
   const respawnNoticeTitle = document.getElementById("respawn-notice-title");
@@ -72,9 +80,11 @@
   let mode = "title";
   let lastFocusBeforeModal = null;
 
-  // Viewport sizing
+  // Viewport sizing & horizontal camera scroll (used on longer routes like Level 3)
   let width = 1280;
   let height = 720;
+  let worldWidth = 1280;
+  let cameraX = 0;
   let dpr = 1;
   let scale = 1;
 
@@ -172,6 +182,57 @@
       hasShuttle: true,
       repairItem: { cx: 0.62, cy: 0.61 },
     },
+    3: {
+      name: "Level 3 · Final Rescue",
+      worldScale: 1.85,
+      anchorRange: 224,
+      o2DrainSpace: 1.6,
+      o2DrainPad: 0.5,
+      refillPads: ["start", "mid_hub", "final_dock"],
+      platforms: [
+        { id: "start", cx: 0.065, cy: 0.72, w: 0.095, h: 20, label: "ESCAPE POD" },
+        { id: "relay1", cx: 0.265, cy: 0.64, w: 0.085, h: 16, label: "RELAY ALPHA" },
+        { id: "mid_hub", cx: 0.49, cy: 0.56, w: 0.09, h: 18, label: "COMMS HUB" },
+        { id: "relay2", cx: 0.71, cy: 0.66, w: 0.085, h: 16, label: "RELAY BETA" },
+        { id: "final_dock", cx: 0.925, cy: 0.54, w: 0.11, h: 22, label: "DOCKING BAY" },
+      ],
+      anchors: [
+        { id: "f1", cx: 0.16, cy: 0.47, label: "R-01" },
+        { id: "f2", cx: 0.21, cy: 0.35, label: "R-02" },
+        { id: "f3", cx: 0.375, cy: 0.45, label: "R-03", isMoving: true, ampX: 0.01, ampY: 0.055, speed: 0.95 },
+        { id: "f4", cx: 0.60, cy: 0.42, label: "R-04" },
+        { id: "f5", cx: 0.815, cy: 0.44, label: "R-05", isMoving: true, ampX: 0.01, ampY: 0.055, speed: 1.0 },
+        { id: "f6", cx: 0.855, cy: 0.31, label: "R-06" },
+      ],
+      rescues: [
+        { id: "r1", cx: 0.16, cy: 0.58 },
+        { id: "r2", cx: 0.375, cy: 0.57 },
+        { id: "r3", cx: 0.60, cy: 0.54 },
+        { id: "r4", cx: 0.815, cy: 0.54 },
+      ],
+      oxygenCells: [
+        { id: "o1", cx: 0.32, cy: 0.49 },
+        { id: "o2", cx: 0.655, cy: 0.47 },
+      ],
+      checkpoints: [
+        { id: "start", code: "CP-1", platformLabel: "ESCAPE POD", order: 0, xRatio: 0.42 },
+        { id: "relay1", code: "CP-2", platformLabel: "RELAY ALPHA", order: 1, xRatio: 0.5 },
+        { id: "mid_hub", code: "CP-3", platformLabel: "COMMS HUB", order: 2, xRatio: 0.5 },
+        { id: "relay2", code: "CP-4", platformLabel: "RELAY BETA", order: 3, xRatio: 0.5 },
+        { id: "final_dock", code: "CP-5", platformLabel: "DOCKING BAY", order: 4, xRatio: 0.24 },
+      ],
+      debris: [
+        { id: "ld1", kind: "plate", cx: 0.16, cy: 0.66, ampX: 0, ampY: 0.08, speed: 1.05, phase: 0.2, r: 16, rotSpeed: 0.7 },
+        { id: "ld2", kind: "panel", cx: 0.375, cy: 0.65, ampX: 0, ampY: 0.10, speed: 1.2, phase: 1.5, r: 18, rotSpeed: -0.6 },
+        { id: "ld3", kind: "girder", cx: 0.60, cy: 0.65, ampX: 0, ampY: 0.11, speed: 1.28, phase: 2.9, r: 17, rotSpeed: 0.55 },
+        { id: "ld4", kind: "rock", cx: 0.815, cy: 0.62, ampX: 0, ampY: 0.10, speed: 1.15, phase: 0.9, r: 16, rotSpeed: 0.95 },
+      ],
+      hasBeacon: false,
+      hasRouteBeacon: false,
+      hasShuttle: false,
+      hasFinalDock: true,
+      repairItem: null,
+    },
   };
 
   const objectives = {
@@ -199,11 +260,17 @@
   let usedAnchorIds = new Set();
   let hitDuringDebrisPass = false;
 
+  const l3Progress = {
+    reachedHub: false,
+    dockedFinal: false,
+  };
+
   let currentLevel = 1;
-  let oxygenCell = { x: 0, y: 0, collected: false };
+  let oxygenCells = [];
   let repairKit = { x: 0, y: 0, collected: false, active: false };
   let routeBeacon = { x: 0, y: 0, active: false, lit: false };
   let dockingBeacon = { x: 0, y: 0, active: false };
+  let finalDock = { x: 0, y: 0, active: false };
   let shuttle = { x: 0, y: 0, active: false, sparkTimer: 0 };
   let debrisItems = [];
   let hitCooldown = 0;
@@ -279,13 +346,24 @@
     respawnFade: 1,
   };
 
+  function updateWorldWidth() {
+    const cfg = getLevelConfig();
+    if (cfg.worldScale && cfg.worldScale > 1) {
+      worldWidth = Math.round(Math.max(2200, width * cfg.worldScale));
+    } else {
+      worldWidth = width;
+      cameraX = 0;
+    }
+  }
+
   function buildPlatforms() {
     const cfg = getLevelConfig();
+    updateWorldWidth();
     platforms = cfg.platforms.map((def) => {
-      const pw = Math.max(104, Math.round(width * def.w));
+      const pw = Math.max(108, Math.round(worldWidth * def.w));
       const ph = Math.max(14, Math.round(def.h * scale));
-      const px = Math.round(Math.max(18, Math.min(width - pw - 18, width * def.cx - pw / 2)));
-      const py = Math.round(Math.max(110, Math.min(height - 96, height * def.cy)));
+      const px = Math.round(Math.max(20, Math.min(worldWidth - pw - 20, worldWidth * def.cx - pw / 2)));
+      const py = Math.round(Math.max(122, Math.min(height - 96, height * def.cy)));
       return {
         id: def.id,
         label: def.label,
@@ -304,8 +382,8 @@
     const attachedId = attachedAnchor ? attachedAnchor.id : null;
     anchors = cfg.anchors.map((def, idx) => {
       const prev = prevById.get(def.id);
-      const bx = Math.round(Math.max(48, Math.min(width - 48, width * def.cx)));
-      const by = Math.round(Math.max(96, Math.min(height - 140, height * def.cy)));
+      const bx = Math.round(Math.max(48, Math.min(worldWidth - 48, worldWidth * def.cx)));
+      const by = Math.round(Math.max(108, Math.min(height - 140, height * def.cy)));
       return {
         id: def.id,
         label: def.label,
@@ -314,16 +392,16 @@
         x: prev ? prev.x : bx,
         y: prev ? prev.y : by,
         isMoving: Boolean(def.isMoving),
-        ampX: def.ampX ? Math.round(width * def.ampX) : 0,
+        ampX: def.ampX ? Math.round(worldWidth * def.ampX) : 0,
         ampY: def.ampY ? Math.round(height * def.ampY) : 0,
         speed: def.speed || 0,
         range,
         phase: idx * 1.25,
         inRange: false,
         isNearest: false,
-        highlight: prev ? prev.highlight : 0, // 0..1 smooth primary highlight
-        nearGlow: prev ? prev.nearGlow : 0,   // 0..1 smooth secondary range glow
-        attachGlow: prev ? prev.attachGlow : 0, // 0..1 smooth attached state glow
+        highlight: prev ? prev.highlight : 0,
+        nearGlow: prev ? prev.nearGlow : 0,
+        attachGlow: prev ? prev.attachGlow : 0,
         distance: Infinity,
       };
     });
@@ -343,8 +421,8 @@
       const prev = prevById.get(def.id);
       return {
         id: def.id,
-        x: Math.round(Math.max(48, Math.min(width - 48, width * def.cx))),
-        y: Math.round(Math.max(106, Math.min(height - 130, height * def.cy))),
+        x: Math.round(Math.max(48, Math.min(worldWidth - 48, worldWidth * def.cx))),
+        y: Math.round(Math.max(114, Math.min(height - 130, height * def.cy))),
         collected: prev ? prev.collected : false,
         phase: idx * 1.4,
       };
@@ -353,11 +431,18 @@
 
   function buildOxygenCellAndBeacon() {
     const cfg = getLevelConfig();
-    oxygenCell = {
-      x: Math.round(Math.max(60, Math.min(width - 60, width * cfg.oxygenCell.cx))),
-      y: Math.round(Math.max(116, Math.min(height - 140, height * cfg.oxygenCell.cy))),
-      collected: oxygenCell ? oxygenCell.collected : false,
-    };
+    const cellDefs = cfg.oxygenCells || (cfg.oxygenCell ? [{ id: "o1", cx: cfg.oxygenCell.cx, cy: cfg.oxygenCell.cy }] : []);
+    const prevById = new Map(oxygenCells.map((c) => [c.id, c]));
+    oxygenCells = cellDefs.map((def, idx) => {
+      const prev = prevById.get(def.id);
+      return {
+        id: def.id,
+        x: Math.round(Math.max(60, Math.min(worldWidth - 60, worldWidth * def.cx))),
+        y: Math.round(Math.max(116, Math.min(height - 140, height * def.cy))),
+        collected: prev ? prev.collected : false,
+        phase: idx * 1.7,
+      };
+    });
 
     const landPlat = findPlatform("landing");
     if (cfg.hasBeacon && landPlat) {
@@ -394,9 +479,20 @@
       shuttle = { x: 0, y: 0, active: false, sparkTimer: 0 };
     }
 
+    const finalPlat = findPlatform("final_dock");
+    if (cfg.hasFinalDock && finalPlat) {
+      finalDock = {
+        x: Math.round(finalPlat.x + finalPlat.w * 0.62),
+        y: finalPlat.y,
+        active: true,
+      };
+    } else {
+      finalDock = { x: 0, y: 0, active: false };
+    }
+
     if (cfg.repairItem) {
       repairKit = {
-        x: Math.round(Math.max(60, Math.min(width - 60, width * cfg.repairItem.cx))),
+        x: Math.round(Math.max(60, Math.min(worldWidth - 60, worldWidth * cfg.repairItem.cx))),
         y: Math.round(Math.max(116, Math.min(height - 135, height * cfg.repairItem.cy))),
         collected: repairKit ? repairKit.collected : false,
         active: true,
@@ -411,15 +507,15 @@
     debrisItems = cfg.debris.map((def) => ({
       id: def.id,
       kind: def.kind,
-      baseX: width * def.cx,
+      baseX: worldWidth * def.cx,
       baseY: height * def.cy,
-      x: width * def.cx,
+      x: worldWidth * def.cx,
       y: height * def.cy,
-      prevX: width * def.cx,
+      prevX: worldWidth * def.cx,
       prevY: height * def.cy,
       vx: 0,
       vy: 0,
-      ampX: width * def.ampX,
+      ampX: worldWidth * def.ampX,
       ampY: height * def.ampY,
       speed: def.speed,
       phase: def.phase,
@@ -635,18 +731,24 @@
     btnSelectL1.setAttribute("aria-pressed", String(currentLevel === 1));
     btnSelectL2.classList.toggle("is-selected", currentLevel === 2);
     btnSelectL2.setAttribute("aria-pressed", String(currentLevel === 2));
+    btnSelectL3.classList.toggle("is-selected", currentLevel === 3);
+    btnSelectL3.setAttribute("aria-pressed", String(currentLevel === 3));
 
     btnHudL1.classList.toggle("is-active", currentLevel === 1);
     btnHudL1.setAttribute("aria-pressed", String(currentLevel === 1));
     btnHudL2.classList.toggle("is-active", currentLevel === 2);
     btnHudL2.setAttribute("aria-pressed", String(currentLevel === 2));
+    btnHudL3.classList.toggle("is-active", currentLevel === 3);
+    btnHudL3.setAttribute("aria-pressed", String(currentLevel === 3));
 
     trainingBar.hidden = currentLevel !== 1;
     debrisBar.hidden = currentLevel !== 2;
+    rescueBar.hidden = currentLevel !== 3;
   }
 
   function loadLevel(levelNum, playSound = false) {
     currentLevel = LEVELS[levelNum] ? levelNum : 1;
+    cameraX = 0;
     syncLevelSelectors();
     buildPlatforms();
     buildAnchors();
@@ -656,6 +758,7 @@
   function resetToStart(playSound = false) {
     checkpointId = "start";
     checkpointOrder = 0;
+    cameraX = 0;
     attachedAnchor = null;
     tetherLength = 0;
     tetherTension = 0;
@@ -686,9 +789,11 @@
     l2Objectives.repairKit = false;
     l2Objectives.secondAnchor = false;
     l2Objectives.dockedShuttle = false;
+    l3Progress.reachedHub = false;
+    l3Progress.dockedFinal = false;
     usedAnchorIds = new Set();
     hitDuringDebrisPass = false;
-    oxygenCell.collected = false;
+    oxygenCells = [];
     repairKit.collected = false;
     buildPlatforms();
     buildAnchors();
@@ -894,7 +999,7 @@
         hudObjectiveEl.textContent = "7/7 · Dock safely at the LANDING beacon";
         hudObjectiveEl.classList.add("is-ready");
       }
-    } else {
+    } else if (currentLevel === 2) {
       // Level 2: Debris Field — 7 clear progressive objectives
       updateStepChip(l2BeaconEl, l2Objectives.routeBeacon, !l2Objectives.routeBeacon, "1");
       updateStepChip(l2MovingAnchorEl, l2Objectives.movingAnchor, l2Objectives.routeBeacon && !l2Objectives.movingAnchor, "2");
@@ -927,6 +1032,26 @@
         hudObjectiveEl.classList.remove("is-ready");
       } else {
         hudObjectiveEl.textContent = "7/7 · Dock at the SHUTTLE to repair it!";
+        hudObjectiveEl.classList.add("is-ready");
+      }
+    } else {
+      // Level 3: Final Rescue checklist & route progress
+      const pct = Math.max(0, Math.min(100, Math.round((player.x / Math.max(1, worldWidth - 110)) * 100)));
+      l3RoutePctEl.textContent = `Route ${pct}%`;
+      l3CapsulesLabelEl.textContent = `Capsules ${collected}/${total}`;
+
+      updateStepChip(l3HubEl, l3Progress.reachedHub, !l3Progress.reachedHub, "1");
+      updateStepChip(l3CapsulesEl, allCollected, l3Progress.reachedHub && !allCollected, "2");
+      updateStepChip(l3DockEl, l3Progress.dockedFinal, allCollected && !l3Progress.dockedFinal, "3");
+
+      if (levelComplete) {
+        hudObjectiveEl.textContent = "Final Rescue complete — all capsules docked!";
+        hudObjectiveEl.classList.add("is-ready");
+      } else if (!allCollected) {
+        hudObjectiveEl.textContent = `Rescue all capsules (${collected}/${total}) & reach DOCKING BAY`;
+        hudObjectiveEl.classList.remove("is-ready");
+      } else {
+        hudObjectiveEl.textContent = "All capsules secured! Dock at DOCKING BAY!";
         hudObjectiveEl.classList.add("is-ready");
       }
     }
@@ -1318,7 +1443,8 @@
     btnReplayLevel.blur();
   });
   btnNextLevel.addEventListener("click", () => {
-    loadLevel(currentLevel === 1 ? 2 : 1, true);
+    const next = currentLevel < 3 ? currentLevel + 1 : 1;
+    loadLevel(next, true);
     btnNextLevel.blur();
   });
   btnSelectL1.addEventListener("click", () => {
@@ -1331,6 +1457,11 @@
     currentLevel = 2;
     syncLevelSelectors();
   });
+  btnSelectL3.addEventListener("click", () => {
+    sound.playClick();
+    currentLevel = 3;
+    syncLevelSelectors();
+  });
   btnHudL1.addEventListener("click", () => {
     sound.playClick();
     loadLevel(1, false);
@@ -1341,6 +1472,11 @@
     loadLevel(2, false);
     btnHudL2.blur();
   });
+  btnHudL3.addEventListener("click", () => {
+    sound.playClick();
+    loadLevel(3, false);
+    btnHudL3.blur();
+  });
   btnBack.addEventListener("click", returnToTitle);
   btnDismissNotice.addEventListener("click", hideRespawnNotice);
 
@@ -1350,9 +1486,11 @@
     btnSound,
     btnSelectL1,
     btnSelectL2,
+    btnSelectL3,
     btnBack,
     btnHudL1,
     btnHudL2,
+    btnHudL3,
     btnReset,
     btnReplayLevel,
     btnNextLevel,
@@ -1385,7 +1523,7 @@
     if (mode === "playing") {
       pointer.x = event.clientX;
       pointer.y = event.clientY;
-      triggerLaunch(event.clientX, event.clientY);
+      triggerLaunch(event.clientX + cameraX, event.clientY);
     }
   });
 
@@ -1739,13 +1877,13 @@
       }
     }
 
-    // Gentle side boundaries so the astronaut stays visible in the orbital arena
+    // Gentle side boundaries across the full level worldWidth
     const margin = 18;
     if (player.x < margin) {
       player.x = margin;
       player.vx = Math.max(0, -player.vx * 0.25);
-    } else if (player.x > width - margin) {
-      player.x = width - margin;
+    } else if (player.x > worldWidth - margin) {
+      player.x = worldWidth - margin;
       player.vx = Math.min(0, -player.vx * 0.25);
     }
 
@@ -1882,7 +2020,7 @@
         levelBannerBadge.textContent = "Mission Complete · 7/7 Objectives";
         levelBannerTitle.textContent = "Level 2: Debris Field Cleared";
         levelBannerSub.textContent = "Beacon active, moving & 2nd anchors used, debris avoided, repair kit installed & docked.";
-        btnNextLevel.textContent = "Play Level 1";
+        btnNextLevel.textContent = "Next Level: L3";
         btnNextLevel.hidden = false;
         levelBanner.hidden = false;
 
@@ -1896,6 +2034,50 @@
         });
         spawnBurstParticles(shuttle.x, shuttle.y - 18 * scale, 0, -1, 28, "56, 189, 248", 55, 200);
         spawnBurstParticles(shuttle.x, shuttle.y - 18 * scale, 0, -1, 20, "52, 211, 153", 50, 180);
+        sound.playRepair();
+        sound.playLevelClear();
+      }
+    }
+
+    // Level 3: Final Rescue progress & Docking Bay completion
+    if (currentLevel === 3 && !levelComplete && player.grounded) {
+      if (player.currentPlatformId === "mid_hub" || player.currentPlatformId === "relay2" || player.currentPlatformId === "final_dock") {
+        if (!l3Progress.reachedHub) {
+          l3Progress.reachedHub = true;
+          floatingTexts.push({
+            x: player.x,
+            y: player.y - player.h - 24,
+            text: "✓ COMMS HUB REACHED",
+            color: "#6ee7b7",
+            life: 0,
+            maxLife: 1.4,
+          });
+          sound.playPickup();
+        }
+      }
+
+      if (player.currentPlatformId === "final_dock" && countCollectedRescues() >= rescueItems.length) {
+        l3Progress.dockedFinal = true;
+        levelComplete = true;
+        oxygen = 100;
+        shield = 100;
+        levelBannerBadge.textContent = "Mission Accomplished · All Levels";
+        levelBannerTitle.textContent = "Level 3: Final Rescue Cleared!";
+        levelBannerSub.textContent = "All 4 rescue capsules delivered safely to the Final Docking Bay.";
+        btnNextLevel.textContent = "Play Level 1";
+        btnNextLevel.hidden = false;
+        levelBanner.hidden = false;
+
+        rings.push({
+          x: finalDock.x,
+          y: finalDock.y - 36 * scale,
+          radius: 16,
+          maxRadius: 132,
+          alpha: 0.98,
+          color: "52, 211, 153",
+        });
+        spawnBurstParticles(finalDock.x, finalDock.y - 30 * scale, 0, -1, 32, "52, 211, 153", 60, 215);
+        spawnBurstParticles(finalDock.x, finalDock.y - 30 * scale, 0, -1, 22, "251, 191, 36", 55, 190);
         sound.playRepair();
         sound.playLevelClear();
       }
@@ -2042,18 +2224,20 @@
       }
     }
 
-    // Objective 6: Collect dedicated Oxygen Cell
-    if (!oxygenCell.collected) {
-      const cellDist = Math.hypot(oxygenCell.x - px, oxygenCell.y - py);
+    // Collect Oxygen Cells (1 on L1/L2, 2 on L3)
+    for (let i = 0; i < oxygenCells.length; i++) {
+      const cell = oxygenCells[i];
+      if (cell.collected) continue;
+      const cellDist = Math.hypot(cell.x - px, cell.y - py);
       if (cellDist <= 32 * scale) {
-        oxygenCell.collected = true;
+        cell.collected = true;
         oxygen = Math.min(100, oxygen + 35);
         if (currentLevel === 1) {
           markObjective("oxygenCell", "✓ O₂ CELL (+35%)");
         } else {
           floatingTexts.push({
-            x: oxygenCell.x,
-            y: oxygenCell.y - 16,
+            x: cell.x,
+            y: cell.y - 16,
             text: "+35% O₂ CELL",
             color: "#bae6fd",
             life: 0,
@@ -2061,11 +2245,11 @@
           });
         }
 
-        spawnBurstParticles(oxygenCell.x, oxygenCell.y, 0, -0.5, 18, "56, 189, 248", 45, 155);
-        spawnBurstParticles(oxygenCell.x, oxygenCell.y, 0, -0.5, 10, "224, 242, 254", 35, 120);
+        spawnBurstParticles(cell.x, cell.y, 0, -0.5, 18, "56, 189, 248", 45, 155);
+        spawnBurstParticles(cell.x, cell.y, 0, -0.5, 10, "224, 242, 254", 35, 120);
         rings.push({
-          x: oxygenCell.x,
-          y: oxygenCell.y,
+          x: cell.x,
+          y: cell.y,
           radius: 8,
           maxRadius: 54,
           alpha: 0.95,
@@ -2377,7 +2561,8 @@
         s.y = Math.random() * height;
       }
 
-      const drawX = s.x - pointer.normX * s.parallax;
+      const camShift = cameraX * (s.parallax / 110);
+      const drawX = (((s.x - pointer.normX * s.parallax - camShift) % (width + 40)) + (width + 40)) % (width + 40) - 20;
       const drawY = s.y - pointer.normY * s.parallax;
       const twinkle = 0.65 + 0.35 * Math.sin(time * s.twinkleSpeed + s.twinklePhase);
       const alpha = s.alpha * twinkle;
@@ -2425,6 +2610,43 @@
   }
 
   function drawTrainingGuides(time) {
+    if (currentLevel === 3) {
+      const bob = Math.sin(time * 2.8) * 3.5;
+      ctx.save();
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      const drawPill = (x, y, text, borderColor, textColor) => {
+        ctx.font = "700 10.5px \"Cascadia Code\", Consolas, ui-monospace, monospace";
+        const tw = ctx.measureText(text).width;
+        ctx.fillStyle = "rgba(6, 14, 30, 0.84)";
+        ctx.strokeStyle = borderColor;
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.roundRect(x - (tw + 18) / 2, y - 11, tw + 18, 22, 999);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = textColor;
+        ctx.fillText(text, x, y + 0.5);
+      };
+
+      const startPlat = findPlatform("start");
+      if (startPlat && player.x < startPlat.x + startPlat.w + 80) {
+        drawPill(startPlat.x + startPlat.w * 0.5, startPlat.y - 68 * scale + bob, "FINAL RESCUE · HEAD RIGHT →", "rgba(56, 189, 248, 0.8)", "#bae6fd");
+      }
+      if (finalDock.active) {
+        const allSaved = countCollectedRescues() >= rescueItems.length;
+        drawPill(
+          finalDock.x,
+          finalDock.y - 88 * scale + bob,
+          l3Progress.dockedFinal ? "RESCUE COMPLETE ✓" : allSaved ? "DOCK NOW!" : "FINAL DOCKING BAY",
+          allSaved || l3Progress.dockedFinal ? "rgba(52, 211, 153, 0.92)" : "rgba(251, 191, 36, 0.8)",
+          allSaved || l3Progress.dockedFinal ? "#a7f3d0" : "#fef3c7"
+        );
+      }
+      ctx.restore();
+      return;
+    }
+
     if (currentLevel === 2) {
       const bob = Math.sin(time * 2.8) * 3.5;
       ctx.save();
@@ -2554,10 +2776,11 @@
     }
 
     // 6. Oxygen Cell cue
-    if (!oxygenCell.collected && objectives.swung) {
+    const firstCell = oxygenCells[0];
+    if (firstCell && !firstCell.collected && objectives.swung) {
       drawGuidePill(
-        oxygenCell.x,
-        oxygenCell.y - 38 * scale + bob * 0.6,
+        firstCell.x,
+        firstCell.y - 38 * scale + bob * 0.6,
         "COLLECT O₂ CELL",
         "rgba(56, 189, 248, 0.88)",
         "#e0f2fe"
@@ -3095,66 +3318,131 @@
     ctx.restore();
   }
 
-  function drawOxygenCell(time) {
-    if (oxygenCell.collected) return;
-    const bob = Math.sin(time * 3.1) * 5;
-    const x = oxygenCell.x;
-    const y = oxygenCell.y + bob;
-    const pulse = 0.72 + 0.28 * Math.sin(time * 4.8);
+  function drawFinalDock(time) {
+    if (!finalDock.active) return;
+    const fx = finalDock.x;
+    const fy = finalDock.y;
+    const ready = countCollectedRescues() >= rescueItems.length;
+    const done = l3Progress.dockedFinal;
+    const pulse = 0.65 + 0.35 * Math.sin(time * 3.8);
+    const gateW = 68 * scale;
+    const gateH = 66 * scale;
 
     ctx.save();
 
-    // Vibrant cyan energy halo
-    const halo = ctx.createRadialGradient(x, y, 2, x, y, 36 * scale);
-    halo.addColorStop(0, `rgba(56, 189, 248, ${(0.52 * pulse).toFixed(3)})`);
-    halo.addColorStop(0.5, `rgba(14, 165, 233, ${(0.22 * pulse).toFixed(3)})`);
+    // Soft docking bay halo
+    const halo = ctx.createRadialGradient(fx, fy - gateH * 0.45, 8, fx, fy - gateH * 0.45, 86 * scale);
+    halo.addColorStop(0, done || ready ? "rgba(52, 211, 153, 0.32)" : "rgba(56, 189, 248, 0.2)");
     halo.addColorStop(1, "rgba(0, 0, 0, 0)");
     ctx.fillStyle = halo;
     ctx.beginPath();
-    ctx.arc(x, y, 36 * scale, 0, Math.PI * 2);
+    ctx.arc(fx, fy - gateH * 0.45, 86 * scale, 0, Math.PI * 2);
     ctx.fill();
 
-    // Rotating dashed orbital ring
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(time * 0.9);
-    ctx.strokeStyle = `rgba(186, 230, 253, ${(0.72 * pulse).toFixed(3)})`;
-    ctx.lineWidth = 1.4;
-    ctx.setLineDash([5, 6]);
-    ctx.beginPath();
-    ctx.arc(0, 0, 21 * scale, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.restore();
+    // Translucent holographic docking bay energy curtain
+    ctx.fillStyle = done || ready
+      ? `rgba(52, 211, 153, ${(0.08 + 0.08 * pulse).toFixed(3)})`
+      : `rgba(56, 189, 248, ${(0.05 + 0.05 * pulse).toFixed(3)})`;
+    ctx.fillRect(fx - gateW / 2, fy - gateH, gateW, gateH);
 
-    // Pressurized O2 capsule cylinder
-    const cw = 18 * scale;
-    const ch = 26 * scale;
-    const capGrad = ctx.createLinearGradient(x - cw / 2, y - ch / 2, x + cw / 2, y + ch / 2);
-    capGrad.addColorStop(0, "#0284c7");
-    capGrad.addColorStop(0.5, "#38bdf8");
-    capGrad.addColorStop(1, "#0369a1");
-    ctx.fillStyle = capGrad;
-    ctx.strokeStyle = "#e0f2fe";
-    ctx.lineWidth = 1.8;
+    // Dual gantry arch pylons
+    ctx.strokeStyle = done || ready ? "#34d399" : "#38bdf8";
+    ctx.lineWidth = 3.2 * scale;
+    ctx.lineCap = "round";
     ctx.beginPath();
-    ctx.roundRect(x - cw / 2, y - ch / 2, cw, ch, 8 * scale);
+    ctx.moveTo(fx - gateW / 2, fy);
+    ctx.lineTo(fx - gateW / 2, fy - gateH + 10 * scale);
+    ctx.lineTo(fx - gateW / 2 + 12 * scale, fy - gateH);
+    ctx.lineTo(fx + gateW / 2 - 12 * scale, fy - gateH);
+    ctx.lineTo(fx + gateW / 2, fy - gateH + 10 * scale);
+    ctx.lineTo(fx + gateW / 2, fy);
+    ctx.stroke();
+
+    // Top pulsing beacon lights
+    const lampColor = done || ready ? "#6ee7b7" : "#7dd3fc";
+    ctx.fillStyle = lampColor;
+    ctx.beginPath();
+    ctx.arc(fx - gateW / 2 + 10 * scale, fy - gateH, 3.2 * scale, 0, Math.PI * 2);
+    ctx.arc(fx + gateW / 2 - 10 * scale, fy - gateH, 3.2 * scale, 0, Math.PI * 2);
     ctx.fill();
+
+    // Center downward chevron inside gate
+    const cy = fy - gateH * 0.5 + Math.sin(time * 3.2) * 5;
+    ctx.strokeStyle = done || ready ? "rgba(167, 243, 208, 0.9)" : "rgba(186, 230, 253, 0.6)";
+    ctx.lineWidth = 2.4;
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(fx - 10 * scale, cy - 5 * scale);
+    ctx.lineTo(fx, cy + 5 * scale);
+    ctx.lineTo(fx + 10 * scale, cy - 5 * scale);
     ctx.stroke();
 
-    // End caps
-    ctx.fillStyle = "#e2e8f0";
-    ctx.fillRect(x - cw * 0.34, y - ch / 2 - 2 * scale, cw * 0.68, 3.2 * scale);
-    ctx.fillRect(x - cw * 0.34, y + ch / 2 - 1.2 * scale, cw * 0.68, 3.2 * scale);
-
-    // Crisp O2 emblem
-    ctx.font = "800 9.5px \"Cascadia Code\", Consolas, ui-monospace, monospace";
-    ctx.fillStyle = "#041628";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText("O₂", x, y + 0.5);
-
     ctx.restore();
+  }
+
+  function drawOxygenCell(time) {
+    for (let i = 0; i < oxygenCells.length; i++) {
+      const cell = oxygenCells[i];
+      if (cell.collected) continue;
+      const bob = Math.sin(time * 3.1 + cell.phase) * 5;
+      const x = cell.x;
+      const y = cell.y + bob;
+      const pulse = 0.72 + 0.28 * Math.sin(time * 4.8 + cell.phase);
+
+      ctx.save();
+
+      // Vibrant cyan energy halo
+      const halo = ctx.createRadialGradient(x, y, 2, x, y, 36 * scale);
+      halo.addColorStop(0, `rgba(56, 189, 248, ${(0.52 * pulse).toFixed(3)})`);
+      halo.addColorStop(0.5, `rgba(14, 165, 233, ${(0.22 * pulse).toFixed(3)})`);
+      halo.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(x, y, 36 * scale, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Rotating dashed orbital ring
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(time * 0.9 + cell.phase);
+      ctx.strokeStyle = `rgba(186, 230, 253, ${(0.72 * pulse).toFixed(3)})`;
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([5, 6]);
+      ctx.beginPath();
+      ctx.arc(0, 0, 21 * scale, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+
+      // Pressurized O2 capsule cylinder
+      const cw = 18 * scale;
+      const ch = 26 * scale;
+      const capGrad = ctx.createLinearGradient(x - cw / 2, y - ch / 2, x + cw / 2, y + ch / 2);
+      capGrad.addColorStop(0, "#0284c7");
+      capGrad.addColorStop(0.5, "#38bdf8");
+      capGrad.addColorStop(1, "#0369a1");
+      ctx.fillStyle = capGrad;
+      ctx.strokeStyle = "#e0f2fe";
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.roundRect(x - cw / 2, y - ch / 2, cw, ch, 8 * scale);
+      ctx.fill();
+      ctx.stroke();
+
+      // End caps
+      ctx.fillStyle = "#e2e8f0";
+      ctx.fillRect(x - cw * 0.34, y - ch / 2 - 2 * scale, cw * 0.68, 3.2 * scale);
+      ctx.fillRect(x - cw * 0.34, y + ch / 2 - 1.2 * scale, cw * 0.68, 3.2 * scale);
+
+      // Crisp O2 emblem
+      ctx.font = "800 9.5px \"Cascadia Code\", Consolas, ui-monospace, monospace";
+      ctx.fillStyle = "#041628";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("O₂", x, y + 0.5);
+
+      ctx.restore();
+    }
   }
 
   function drawPlatforms(time) {
@@ -3272,26 +3560,49 @@
       ctx.arc(x, y, (14 + 2 * pulse) * scale, 0, Math.PI * 2);
       ctx.stroke();
 
-      // Rescue supply pod (white rounded case with glowing cross)
-      const s = 17 * scale;
-      ctx.fillStyle = "#f8fafc";
-      ctx.strokeStyle = "#f59e0b";
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.roundRect(x - s / 2, y - s * 0.44, s, s * 0.88, 4 * scale);
-      ctx.fill();
-      ctx.stroke();
+      // Render distinct Rescue Capsules in Level 3, classic pods in Levels 1-2
+      if (currentLevel === 3) {
+        const cw = 19 * scale;
+        const ch = 23 * scale;
+        ctx.fillStyle = "#ecfdf5";
+        ctx.strokeStyle = "#10b981";
+        ctx.lineWidth = 1.9;
+        ctx.beginPath();
+        ctx.roundRect(x - cw / 2, y - ch / 2, cw, ch, 9 * scale);
+        ctx.fill();
+        ctx.stroke();
 
-      // Cross icon inside pod
-      ctx.strokeStyle = "#0ea5e9";
-      ctx.lineWidth = 2.4 * scale;
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.moveTo(x - 3.6 * scale, y);
-      ctx.lineTo(x + 3.6 * scale, y);
-      ctx.moveTo(x, y - 3.6 * scale);
-      ctx.lineTo(x, y + 3.6 * scale);
-      ctx.stroke();
+        // Dome viewport
+        ctx.fillStyle = "#0ea5e9";
+        ctx.beginPath();
+        ctx.arc(x, y - 3 * scale, 4.4 * scale, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Gold stripe & SOS dot
+        ctx.fillStyle = "#f59e0b";
+        ctx.fillRect(x - cw * 0.36, y + 4 * scale, cw * 0.72, 2.8 * scale);
+      } else {
+        // Rescue supply pod (white rounded case with glowing cross)
+        const s = 17 * scale;
+        ctx.fillStyle = "#f8fafc";
+        ctx.strokeStyle = "#f59e0b";
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.roundRect(x - s / 2, y - s * 0.44, s, s * 0.88, 4 * scale);
+        ctx.fill();
+        ctx.stroke();
+
+        // Cross icon inside pod
+        ctx.strokeStyle = "#0ea5e9";
+        ctx.lineWidth = 2.4 * scale;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(x - 3.6 * scale, y);
+        ctx.lineTo(x + 3.6 * scale, y);
+        ctx.moveTo(x, y - 3.6 * scale);
+        ctx.lineTo(x, y + 3.6 * scale);
+        ctx.stroke();
+      }
     }
     ctx.restore();
   }
@@ -3666,7 +3977,7 @@
 
     const ox = player.x;
     const oy = player.y - player.h * 0.5;
-    const dx = pointer.x - ox;
+    const dx = pointer.x + cameraX - ox;
     const dy = pointer.y - oy;
     const dist = Math.hypot(dx, dy);
     if (dist < 42) return;
@@ -3903,6 +4214,16 @@
     }
   }
 
+  function updateCamera(dt) {
+    if (worldWidth <= width) {
+      cameraX = 0;
+      return;
+    }
+    const maxCam = worldWidth - width;
+    const targetCam = Math.max(0, Math.min(maxCam, player.x - width * 0.42));
+    cameraX += (targetCam - cameraX) * Math.min(1, dt * 6.5);
+  }
+
   // Main animation loop
   let lastTimestamp = performance.now();
   function frame(timestamp) {
@@ -3916,6 +4237,7 @@
     if (mode === "playing") {
       updateAnchorPositions(time);
       updatePlayer(dt);
+      updateCamera(dt);
       updateAnchors(dt);
       updateRescueItems(dt);
       updateDebris(dt, time);
@@ -3928,6 +4250,7 @@
         const mag = (shakeTimer / 0.3) * 6 * scale;
         ctx.translate((Math.random() - 0.5) * mag * 2, (Math.random() - 0.5) * mag * 2);
       }
+      ctx.translate(-cameraX, 0);
       drawLaunchPreview();
       drawReleaseTrajectory();
       drawAnchors(time);
@@ -3935,6 +4258,7 @@
       drawCheckpoints(time);
       drawRouteBeacon(time);
       drawDockingBeacon(time);
+      drawFinalDock(time);
       drawDamagedShuttle(time);
       drawDebris(time);
       drawRescueItems(time);
