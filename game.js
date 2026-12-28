@@ -45,10 +45,13 @@
   const objSwingEl = document.getElementById("obj-swing");
   const objCellEl = document.getElementById("obj-cell");
   const objDockEl = document.getElementById("obj-dock");
-  const l2CrossEl = document.getElementById("l2-cross");
+  const l2BeaconEl = document.getElementById("l2-beacon");
+  const l2MovingAnchorEl = document.getElementById("l2-moving-anchor");
+  const l2AvoidDebrisEl = document.getElementById("l2-avoid-debris");
+  const l2ServiceEl = document.getElementById("l2-service");
   const l2RepairItemEl = document.getElementById("l2-repair-item");
+  const l2SecondAnchorEl = document.getElementById("l2-second-anchor");
   const l2ShuttleEl = document.getElementById("l2-shuttle");
-  const l2DoneEl = document.getElementById("l2-done");
   const checkpointLabelEl = document.getElementById("checkpoint-label");
   const respawnNotice = document.getElementById("respawn-notice");
   const respawnNoticeTitle = document.getElementById("respawn-notice-title");
@@ -128,18 +131,18 @@
     },
     2: {
       name: "Level 2 · Debris Field",
-      anchorRange: 206,
+      anchorRange: 210,
       o2DrainSpace: 1.75,
       o2DrainPad: 0.6,
       refillPads: ["start"],
       platforms: [
         { id: "start", cx: 0.12, cy: 0.74, w: 0.17, h: 18, label: "AIRLOCK" },
-        { id: "hull", cx: 0.36, cy: 0.65, w: 0.14, h: 16, label: "HULL DECK" },
+        { id: "service", cx: 0.36, cy: 0.65, w: 0.145, h: 16, label: "SERVICE" },
         { id: "salvage", cx: 0.62, cy: 0.71, w: 0.14, h: 16, label: "SALVAGE" },
         { id: "shuttle", cx: 0.87, cy: 0.56, w: 0.19, h: 20, label: "SHUTTLE" },
       ],
       anchors: [
-        { id: "d1", cx: 0.24, cy: 0.44, label: "D-01" },
+        { id: "d1", cx: 0.24, cy: 0.44, label: "D-01", isMoving: true, ampX: 0.014, ampY: 0.055, speed: 0.9 },
         { id: "d2", cx: 0.49, cy: 0.39, label: "D-02" },
         { id: "d3", cx: 0.74, cy: 0.35, label: "D-03" },
       ],
@@ -150,8 +153,8 @@
       ],
       oxygenCell: { cx: 0.49, cy: 0.49 },
       checkpoints: [
-        { id: "start", code: "CP-1", platformLabel: "AIRLOCK", order: 0, xRatio: 0.45 },
-        { id: "hull", code: "CP-2", platformLabel: "HULL DECK", order: 1, xRatio: 0.5 },
+        { id: "start", code: "CP-1", platformLabel: "AIRLOCK", order: 0, xRatio: 0.32 },
+        { id: "service", code: "CP-2", platformLabel: "SERVICE", order: 1, xRatio: 0.5 },
         { id: "salvage", code: "CP-3", platformLabel: "SALVAGE", order: 2, xRatio: 0.5 },
         { id: "shuttle", code: "CP-4", platformLabel: "SHUTTLE", order: 3, xRatio: 0.22 },
       ],
@@ -162,6 +165,7 @@
         { id: "deb4", kind: "girder", cx: 0.74, cy: 0.56, ampX: 0, ampY: 0.12, speed: 1.32, phase: 3.1, r: 17, rotSpeed: 0.62 },
       ],
       hasBeacon: false,
+      hasRouteBeacon: true,
       hasShuttle: true,
       repairItem: { cx: 0.62, cy: 0.61 },
     },
@@ -180,17 +184,23 @@
     swingTime: 0,
   };
 
-  const l2Progress = {
-    crossedDebris: false,
-    hasRepairKit: false,
-    reachedShuttle: false,
-    shuttleRepaired: false,
+  const l2Objectives = {
+    routeBeacon: false,
+    movingAnchor: false,
+    avoidedDebris: false,
+    servicePlatform: false,
+    repairKit: false,
+    secondAnchor: false,
+    dockedShuttle: false,
   };
+  let usedAnchorIds = new Set();
+  let hitDuringDebrisPass = false;
 
   let currentLevel = 1;
   let oxygenCell = { x: 0, y: 0, collected: false };
   let repairKit = { x: 0, y: 0, collected: false, active: false };
-  let dockingBeacon = { x: 0, y: 0 };
+  let routeBeacon = { x: 0, y: 0, active: false, lit: false };
+  let dockingBeacon = { x: 0, y: 0, active: false };
   let shuttle = { x: 0, y: 0, active: false, sparkTimer: 0 };
   let debrisItems = [];
   let hitCooldown = 0;
@@ -289,11 +299,19 @@
     const attachedId = attachedAnchor ? attachedAnchor.id : null;
     anchors = cfg.anchors.map((def, idx) => {
       const prev = prevById.get(def.id);
+      const bx = Math.round(Math.max(48, Math.min(width - 48, width * def.cx)));
+      const by = Math.round(Math.max(96, Math.min(height - 140, height * def.cy)));
       return {
         id: def.id,
         label: def.label,
-        x: Math.round(Math.max(48, Math.min(width - 48, width * def.cx))),
-        y: Math.round(Math.max(96, Math.min(height - 140, height * def.cy))),
+        baseX: bx,
+        baseY: by,
+        x: prev ? prev.x : bx,
+        y: prev ? prev.y : by,
+        isMoving: Boolean(def.isMoving),
+        ampX: def.ampX ? Math.round(width * def.ampX) : 0,
+        ampY: def.ampY ? Math.round(height * def.ampY) : 0,
+        speed: def.speed || 0,
         range,
         phase: idx * 1.25,
         inRange: false,
@@ -345,6 +363,18 @@
       };
     } else {
       dockingBeacon = { x: 0, y: 0, active: false };
+    }
+
+    const startPlat = findPlatform("start");
+    if (cfg.hasRouteBeacon && startPlat) {
+      routeBeacon = {
+        x: Math.round(startPlat.x + startPlat.w * 0.78),
+        y: startPlat.y,
+        active: true,
+        lit: l2Objectives.routeBeacon,
+      };
+    } else {
+      routeBeacon = { x: 0, y: 0, active: false, lit: false };
     }
 
     const shuttlePlat = findPlatform("shuttle");
@@ -411,6 +441,33 @@
       objectives.swung &&
       objectives.oxygenCell
     );
+  }
+
+  function allPriorL2ObjectivesDone() {
+    return (
+      l2Objectives.routeBeacon &&
+      l2Objectives.movingAnchor &&
+      l2Objectives.avoidedDebris &&
+      l2Objectives.servicePlatform &&
+      l2Objectives.repairKit &&
+      l2Objectives.secondAnchor
+    );
+  }
+
+  function markL2Objective(key, toastText, playChime = true) {
+    if (l2Objectives[key]) return;
+    l2Objectives[key] = true;
+    floatingTexts.push({
+      x: player.x,
+      y: player.y - player.h - 24,
+      text: toastText,
+      color: "#6ee7b7",
+      life: 0,
+      maxLife: 1.4,
+    });
+    if (playChime) {
+      sound.playPickup();
+    }
   }
 
   function countCollectedRescues() {
@@ -610,10 +667,15 @@
     objectives.moveDistance = 0;
     objectives.reelInDistance = 0;
     objectives.swingTime = 0;
-    l2Progress.crossedDebris = false;
-    l2Progress.hasRepairKit = false;
-    l2Progress.reachedShuttle = false;
-    l2Progress.shuttleRepaired = false;
+    l2Objectives.routeBeacon = false;
+    l2Objectives.movingAnchor = false;
+    l2Objectives.avoidedDebris = false;
+    l2Objectives.servicePlatform = false;
+    l2Objectives.repairKit = false;
+    l2Objectives.secondAnchor = false;
+    l2Objectives.dockedShuttle = false;
+    usedAnchorIds = new Set();
+    hitDuringDebrisPass = false;
     oxygenCell.collected = false;
     repairKit.collected = false;
     buildPlatforms();
@@ -821,20 +883,38 @@
         hudObjectiveEl.classList.add("is-ready");
       }
     } else {
-      // Level 2: Debris Field objective tracking
-      updateStepChip(l2CrossEl, l2Progress.crossedDebris, !l2Progress.crossedDebris, "1");
-      updateStepChip(l2RepairItemEl, l2Progress.hasRepairKit, l2Progress.crossedDebris && !l2Progress.hasRepairKit, "2");
-      updateStepChip(l2ShuttleEl, l2Progress.reachedShuttle, l2Progress.hasRepairKit && !l2Progress.reachedShuttle, "3");
-      updateStepChip(l2DoneEl, l2Progress.shuttleRepaired, l2Progress.hasRepairKit && l2Progress.reachedShuttle && !l2Progress.shuttleRepaired, "4");
+      // Level 2: Debris Field — 7 clear progressive objectives
+      updateStepChip(l2BeaconEl, l2Objectives.routeBeacon, !l2Objectives.routeBeacon, "1");
+      updateStepChip(l2MovingAnchorEl, l2Objectives.movingAnchor, l2Objectives.routeBeacon && !l2Objectives.movingAnchor, "2");
+      updateStepChip(l2AvoidDebrisEl, l2Objectives.avoidedDebris, l2Objectives.movingAnchor && !l2Objectives.avoidedDebris, "3");
+      updateStepChip(l2ServiceEl, l2Objectives.servicePlatform, l2Objectives.avoidedDebris && !l2Objectives.servicePlatform, "4");
+      updateStepChip(l2RepairItemEl, l2Objectives.repairKit, l2Objectives.servicePlatform && !l2Objectives.repairKit, "5");
+      updateStepChip(l2SecondAnchorEl, l2Objectives.secondAnchor, l2Objectives.repairKit && !l2Objectives.secondAnchor, "6");
+      updateStepChip(l2ShuttleEl, l2Objectives.dockedShuttle, allPriorL2ObjectivesDone() && !l2Objectives.dockedShuttle, "7");
 
       if (levelComplete) {
-        hudObjectiveEl.textContent = "Damaged shuttle repaired & online!";
+        hudObjectiveEl.textContent = "All 7 objectives complete — shuttle online!";
         hudObjectiveEl.classList.add("is-ready");
-      } else if (!l2Progress.hasRepairKit) {
-        hudObjectiveEl.textContent = "Avoid moving debris & collect the Repair Kit";
+      } else if (!l2Objectives.routeBeacon) {
+        hudObjectiveEl.textContent = "1/7 · Activate the Route Beacon on AIRLOCK";
+        hudObjectiveEl.classList.remove("is-ready");
+      } else if (!l2Objectives.movingAnchor) {
+        hudObjectiveEl.textContent = "2/7 · Attach to the moving anchor D-01 [E]";
+        hudObjectiveEl.classList.remove("is-ready");
+      } else if (!l2Objectives.avoidedDebris) {
+        hudObjectiveEl.textContent = "3/7 · Swing or hop past moving debris safely";
+        hudObjectiveEl.classList.remove("is-ready");
+      } else if (!l2Objectives.servicePlatform) {
+        hudObjectiveEl.textContent = "4/7 · Land on the SERVICE platform";
+        hudObjectiveEl.classList.remove("is-ready");
+      } else if (!l2Objectives.repairKit) {
+        hudObjectiveEl.textContent = "5/7 · Collect the golden Repair Kit";
+        hudObjectiveEl.classList.remove("is-ready");
+      } else if (!l2Objectives.secondAnchor) {
+        hudObjectiveEl.textContent = "6/7 · Attach to a second anchor (D-02 or D-03)";
         hudObjectiveEl.classList.remove("is-ready");
       } else {
-        hudObjectiveEl.textContent = "Reach the damaged SHUTTLE to repair it!";
+        hudObjectiveEl.textContent = "7/7 · Dock at the SHUTTLE to repair it!";
         hudObjectiveEl.classList.add("is-ready");
       }
     }
@@ -1035,8 +1115,18 @@
     });
 
     sound.playTether(true);
-    markObjective("foundAnchor", "✓ ANCHOR FOUND");
-    markObjective("attached", "✓ TETHER ATTACHED");
+    if (currentLevel === 1) {
+      markObjective("foundAnchor", "✓ ANCHOR FOUND");
+      markObjective("attached", "✓ TETHER ATTACHED");
+    } else {
+      usedAnchorIds.add(anchor.id);
+      if (anchor.isMoving) {
+        markL2Objective("movingAnchor", "✓ MOVING ANCHOR");
+      }
+      if (usedAnchorIds.size >= 2) {
+        markL2Objective("secondAnchor", "✓ 2ND ANCHOR USED");
+      }
+    }
     syncPlayerHUD();
   }
 
@@ -1733,43 +1823,62 @@
       }
     }
 
-    // Level 2: Debris Field progress & Shuttle Repair completion
-    if (currentLevel === 2 && !levelComplete && player.grounded) {
-      if (player.currentPlatformId === "hull" || player.currentPlatformId === "salvage" || player.currentPlatformId === "shuttle") {
-        if (!l2Progress.crossedDebris) {
-          l2Progress.crossedDebris = true;
-          sound.playPickup();
+    // Level 2: 7-Objective Debris Field progression & Shuttle docking completion
+    if (currentLevel === 2 && !levelComplete) {
+      // Objective 1: Activate Route Beacon on AIRLOCK
+      if (routeBeacon.active && !routeBeacon.lit) {
+        const rbDist = Math.hypot(player.x - routeBeacon.x, player.y - routeBeacon.y);
+        if (rbDist <= 46 * scale) {
+          routeBeacon.lit = true;
+          markL2Objective("routeBeacon", "✓ ROUTE BEACON ONLINE");
+          rings.push({
+            x: routeBeacon.x,
+            y: routeBeacon.y - 32 * scale,
+            radius: 8,
+            maxRadius: 56,
+            alpha: 0.92,
+            color: "52, 211, 153",
+          });
         }
       }
 
-      if (player.currentPlatformId === "shuttle") {
-        if (!l2Progress.reachedShuttle) {
-          l2Progress.reachedShuttle = true;
+    // Objective 3: Pass cleanly past first debris hazard without getting hit on this attempt
+      if (!l2Objectives.avoidedDebris && !hitDuringDebrisPass && debrisItems.length > 0) {
+        const firstDebris = debrisItems[0];
+        if (player.x > firstDebris.baseX + 46 * scale) {
+          markL2Objective("avoidedDebris", "✓ DEBRIS AVOIDED");
         }
-        if (l2Progress.hasRepairKit) {
-          l2Progress.shuttleRepaired = true;
-          levelComplete = true;
-          oxygen = 100;
-          levelBannerBadge.textContent = "Shuttle Repaired & Online";
-          levelBannerTitle.textContent = "Level 2: Debris Field Cleared";
-          levelBannerSub.textContent = "You crossed the moving debris field, recovered the repair kit & restored the shuttle.";
-          btnNextLevel.textContent = "Play Level 1";
-          btnNextLevel.hidden = false;
-          levelBanner.hidden = false;
+      }
 
-          rings.push({
-            x: shuttle.x,
-            y: shuttle.y - 22 * scale,
-            radius: 14,
-            maxRadius: 112,
-            alpha: 0.96,
-            color: "52, 211, 153",
-          });
-          spawnBurstParticles(shuttle.x, shuttle.y - 18 * scale, 0, -1, 28, "56, 189, 248", 55, 200);
-          spawnBurstParticles(shuttle.x, shuttle.y - 18 * scale, 0, -1, 20, "52, 211, 153", 50, 180);
-          sound.playRepair();
-          sound.playLevelClear();
-        }
+      // Objective 4: Land safely on the SERVICE platform
+      if (player.grounded && player.currentPlatformId === "service") {
+        markL2Objective("servicePlatform", "✓ SERVICE PLATFORM");
+      }
+
+      // Objective 7: Dock at the damaged shuttle once prior 6 objectives are complete
+      if (player.grounded && player.currentPlatformId === "shuttle" && allPriorL2ObjectivesDone()) {
+        markL2Objective("dockedShuttle", "✓ SHUTTLE REPAIRED", false);
+        levelComplete = true;
+        oxygen = 100;
+        levelBannerBadge.textContent = "Mission Complete · 7/7 Objectives";
+        levelBannerTitle.textContent = "Level 2: Debris Field Cleared";
+        levelBannerSub.textContent = "Beacon active, moving & 2nd anchors used, debris avoided, repair kit installed & docked.";
+        btnNextLevel.textContent = "Play Level 1";
+        btnNextLevel.hidden = false;
+        levelBanner.hidden = false;
+
+        rings.push({
+          x: shuttle.x,
+          y: shuttle.y - 22 * scale,
+          radius: 14,
+          maxRadius: 112,
+          alpha: 0.96,
+          color: "52, 211, 153",
+        });
+        spawnBurstParticles(shuttle.x, shuttle.y - 18 * scale, 0, -1, 28, "56, 189, 248", 55, 200);
+        spawnBurstParticles(shuttle.x, shuttle.y - 18 * scale, 0, -1, 20, "52, 211, 153", 50, 180);
+        sound.playRepair();
+        sound.playLevelClear();
       }
     }
 
@@ -1785,6 +1894,19 @@
     player.respawnFade = Math.min(1, player.respawnFade + dt * 4);
 
     syncPlayerHUD();
+  }
+
+  function updateAnchorPositions(time) {
+    for (let i = 0; i < anchors.length; i++) {
+      const a = anchors[i];
+      if (a.isMoving) {
+        a.x = a.baseX + Math.sin(time * a.speed + a.phase) * a.ampX;
+        a.y = a.baseY + Math.cos(time * a.speed + a.phase) * a.ampY;
+      } else {
+        a.x = a.baseX;
+        a.y = a.baseY;
+      }
+    }
   }
 
   function updateAnchors(dt) {
@@ -1818,7 +1940,9 @@
       anchorLockCooldown = 0.22;
     }
     if (closest) {
-      markObjective("foundAnchor", "✓ ANCHOR FOUND");
+      if (currentLevel === 1) {
+        markObjective("foundAnchor", "✓ ANCHOR FOUND");
+      }
     }
     lastLockedAnchorId = !attachedAnchor && closest ? closest.id : null;
 
@@ -1937,8 +2061,7 @@
       const rDist = Math.hypot(repairKit.x - px, repairKit.y - py);
       if (rDist <= 34 * scale) {
         repairKit.collected = true;
-        l2Progress.hasRepairKit = true;
-        l2Progress.crossedDebris = true;
+        markL2Objective("repairKit", "✓ REPAIR KIT ACQUIRED", false);
         spawnBurstParticles(repairKit.x, repairKit.y, 0, -0.6, 20, "251, 191, 36", 45, 165);
         spawnBurstParticles(repairKit.x, repairKit.y, 0, -0.6, 10, "56, 189, 248", 35, 120);
         rings.push({
@@ -1949,14 +2072,6 @@
           alpha: 0.95,
           color: "251, 191, 36",
         });
-        floatingTexts.push({
-          x: repairKit.x,
-          y: repairKit.y - 18,
-          text: "REPAIR KIT ACQUIRED!",
-          color: "#fde68a",
-          life: 0,
-          maxLife: 1.5,
-        });
         sound.playRepair();
       }
     }
@@ -1966,7 +2081,7 @@
     hitCooldown = Math.max(0, hitCooldown - dt);
     shakeTimer = Math.max(0, shakeTimer - dt);
 
-    if (shuttle.active && !l2Progress.shuttleRepaired) {
+    if (shuttle.active && !l2Objectives.dockedShuttle) {
       shuttle.sparkTimer -= dt;
       if (shuttle.sparkTimer <= 0) {
         shuttle.sparkTimer = 0.28 + Math.random() * 0.45;
@@ -1999,6 +2114,7 @@
         const dist = Math.hypot(px - d.x, py - d.y);
         if (dist < playerRadius + d.r * 0.78) {
           hitCooldown = 1.05;
+          hitDuringDebrisPass = true;
           shakeTimer = 0.3;
           const cp = getCheckpoint(checkpointId);
           const wasTethered = Boolean(attachedAnchor);
@@ -2026,6 +2142,7 @@
           sound.playHit();
 
           placePlayerOnCheckpoint(cp, false);
+          hitDuringDebrisPass = false;
           const tetherNote = wasTethered ? " Your tether detached." : "";
           const o2Note = o2Lost > 0 ? ` Oxygen dropped by ${o2Lost}%.` : "";
           showRespawnNotice(
@@ -2262,19 +2379,31 @@
         ctx.fillText(text, x, y + 0.5);
       };
 
-      if (repairKit.active && !repairKit.collected) {
+      if (routeBeacon.active && !routeBeacon.lit) {
+        drawPill(routeBeacon.x, routeBeacon.y - 68 * scale + bob, "ACTIVATE BEACON →", "rgba(251, 191, 36, 0.85)", "#fef3c7");
+      }
+      const d1 = anchors.find((a) => a.id === "d1");
+      if (d1 && l2Objectives.routeBeacon && !l2Objectives.movingAnchor) {
+        drawPill(d1.x, d1.y - 62 * scale + bob, "MOVING ANCHOR · [E]", "rgba(56, 189, 248, 0.86)", "#bae6fd");
+      }
+      if (repairKit.active && !repairKit.collected && l2Objectives.servicePlatform) {
         drawPill(repairKit.x, repairKit.y - 36 * scale + bob, "REPAIR KIT", "rgba(251, 191, 36, 0.85)", "#fef3c7");
       }
-      if (shuttle.active && !l2Progress.shuttleRepaired) {
+      const d2 = anchors.find((a) => a.id === "d2");
+      if (d2 && l2Objectives.repairKit && !l2Objectives.secondAnchor) {
+        drawPill(d2.x, d2.y - 62 * scale + bob, "USE 2ND ANCHOR · [E]", "rgba(56, 189, 248, 0.86)", "#bae6fd");
+      }
+      if (shuttle.active && !l2Objectives.dockedShuttle) {
+        const ready = allPriorL2ObjectivesDone();
         drawPill(
           shuttle.x,
           shuttle.y - 68 * scale + bob,
-          l2Progress.hasRepairKit ? "BRING KIT TO REPAIR" : "DAMAGED SHUTTLE",
-          l2Progress.hasRepairKit ? "rgba(52, 211, 153, 0.9)" : "rgba(248, 113, 113, 0.82)",
-          l2Progress.hasRepairKit ? "#a7f3d0" : "#fecaca"
+          ready ? "DOCK & REPAIR!" : "DAMAGED SHUTTLE",
+          ready ? "rgba(52, 211, 153, 0.9)" : "rgba(248, 113, 113, 0.82)",
+          ready ? "#a7f3d0" : "#fecaca"
         );
       }
-      if (shuttle.active && l2Progress.shuttleRepaired) {
+      if (shuttle.active && l2Objectives.dockedShuttle) {
         drawPill(shuttle.x, shuttle.y - 68 * scale + bob, "SHUTTLE ONLINE ✓", "rgba(52, 211, 153, 0.92)", "#a7f3d0");
       }
       ctx.restore();
@@ -2697,11 +2826,56 @@
     ctx.restore();
   }
 
+  function drawRouteBeacon(time) {
+    if (!routeBeacon.active) return;
+    const bx = routeBeacon.x;
+    const by = routeBeacon.y;
+    const lit = routeBeacon.lit;
+    const headY = by - 36 * scale;
+    const pulse = (time * (lit ? 1.15 : 1.6)) % 1;
+
+    ctx.save();
+    // Radar signal pulse ring
+    ctx.strokeStyle = lit
+      ? `rgba(52, 211, 153, ${((1 - pulse) * 0.65).toFixed(3)})`
+      : `rgba(251, 191, 36, ${((1 - pulse) * 0.72).toFixed(3)})`;
+    ctx.lineWidth = lit ? 1.8 : 2;
+    ctx.beginPath();
+    ctx.arc(bx, headY, (8 + pulse * 30) * scale, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Base & mast
+    ctx.fillStyle = "#1e293b";
+    ctx.strokeStyle = lit ? "#34d399" : "#f59e0b";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(bx - 10 * scale, by - 6 * scale, 20 * scale, 6 * scale, 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = lit ? "#a7f3d0" : "#fde68a";
+    ctx.lineWidth = 2.6 * scale;
+    ctx.beginPath();
+    ctx.moveTo(bx, by - 6 * scale);
+    ctx.lineTo(bx, headY + 5 * scale);
+    ctx.stroke();
+
+    // Glowing orb head
+    ctx.fillStyle = lit ? "#34d399" : "#fbbf24";
+    ctx.strokeStyle = "#0b1528";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(bx, headY, 5.8 * scale, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function drawDamagedShuttle(time) {
     if (!shuttle.active) return;
     const sx = shuttle.x;
     const sy = shuttle.y;
-    const repaired = l2Progress.shuttleRepaired;
+    const repaired = l2Objectives.dockedShuttle;
     const tilt = repaired ? 0 : 0.12;
     const blink = 0.5 + 0.5 * Math.sin(time * (repaired ? 2.4 : 7));
 
@@ -3059,6 +3233,18 @@
       const ax = a.x;
       const ay = a.y + bob;
       const pulse = 0.68 + 0.32 * Math.sin(time * 4.5 + a.phase);
+
+      // Subtle dashed track rail for moving anchors
+      if (a.isMoving) {
+        ctx.strokeStyle = "rgba(56, 189, 248, 0.24)";
+        ctx.lineWidth = 1.3;
+        ctx.setLineDash([4, 6]);
+        ctx.beginPath();
+        ctx.moveTo(a.baseX - a.ampX, a.baseY - a.ampY);
+        ctx.lineTo(a.baseX + a.ampX, a.baseY + a.ampY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
 
       // Ambient halo (subtle when idle, warm & bright when highlighted)
       const haloRadius = (26 + h * 30 + n * 8) * scale;
@@ -3599,6 +3785,7 @@
     updateAndDrawStars(dt, time);
 
     if (mode === "playing") {
+      updateAnchorPositions(time);
       updatePlayer(dt);
       updateAnchors(dt);
       updateRescueItems(dt);
@@ -3617,6 +3804,7 @@
       drawAnchors(time);
       drawPlatforms(time);
       drawCheckpoints(time);
+      drawRouteBeacon(time);
       drawDockingBeacon(time);
       drawDamagedShuttle(time);
       drawDebris(time);
