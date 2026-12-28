@@ -112,6 +112,28 @@
           </button>
         </nav>
 
+        <!-- Always-visible controls legend shown before play starts -->
+        <section class="controls-strip" aria-label="Controls">
+          <div class="controls-strip__heading">Controls</div>
+          <div class="controls-strip__grid">
+            <div class="controls-strip__item">
+              <span class="mini-key">A / D</span>
+              <span class="mini-key">&larr; / &rarr;</span>
+              <span class="controls-strip__label">Move</span>
+            </div>
+            <div class="controls-strip__item">
+              <span class="mini-key">Space</span>
+              <span class="mini-key">W / &uarr;</span>
+              <span class="controls-strip__label">Jump</span>
+            </div>
+            <div class="controls-strip__item">
+              <span class="mini-key">Shift</span>
+              <span class="mini-key">Click</span>
+              <span class="controls-strip__label">Launch</span>
+            </div>
+          </div>
+        </section>
+
         <p class="tagline">Latch. Swing. Survive the orbit.</p>
       </div>
     </section>
@@ -132,21 +154,25 @@
 
         <div class="modal__body">
           <p class="modal__intro">
-            Pilot your orbital craft through deep space by latching onto anchor beacons with your energy tether.
+            Guide your astronaut across the safe orbital platforms using low-gravity jumps and thruster launches.
           </p>
 
           <ul class="instruction-list">
             <li class="instruction-item">
-              <span class="key-badge">Click / Space</span>
-              <span class="instruction-text">Launch or release your tether to the nearest anchor node.</span>
+              <span class="key-badge">A / D &nbsp; &larr; / &rarr;</span>
+              <span class="instruction-text">Move left and right across safe platforms and adjust mid-air drift.</span>
             </li>
             <li class="instruction-item">
-              <span class="key-badge">Move / Arrows</span>
-              <span class="instruction-text">Guide your craft and build orbital momentum around the tether.</span>
+              <span class="key-badge">Space / W / &uarr;</span>
+              <span class="instruction-text">Jump between platforms. Hold slightly longer for a higher arc.</span>
             </li>
             <li class="instruction-item">
-              <span class="key-badge">Sound</span>
-              <span class="instruction-text">Toggle ambient space audio and interface sound effects anytime.</span>
+              <span class="key-badge">Shift / Click</span>
+              <span class="instruction-text">Fire a thruster launch to cross wider gaps. Recharges on landing.</span>
+            </li>
+            <li class="instruction-item">
+              <span class="key-badge">R</span>
+              <span class="instruction-text">Reset your astronaut back to the starting platform.</span>
             </li>
             <li class="instruction-item">
               <span class="key-badge">Esc</span>
@@ -174,19 +200,24 @@
         </button>
 
         <div class="hud__status">
-          <span class="status-dot" aria-hidden="true"></span>
-          <span>Orbit Link Active</span>
+          <span id="status-dot" class="status-dot" aria-hidden="true"></span>
+          <span id="hud-status-label">Thruster Ready</span>
         </div>
 
-        <button id="btn-hud-sound" class="hud__btn" type="button" aria-pressed="true" aria-label="Toggle sound">
-          <span id="hud-sound-label">Sound: On</span>
-        </button>
+        <div class="hud__actions">
+          <button id="btn-reset" class="hud__btn" type="button" aria-label="Reset astronaut">
+            <span>Reset</span>
+          </button>
+          <button id="btn-hud-sound" class="hud__btn" type="button" aria-pressed="true" aria-label="Toggle sound">
+            <span id="hud-sound-label">Sound: On</span>
+          </button>
+        </div>
       </header>
 
       <div class="game-hint">
-        <span id="tether-state-label">Tethered</span>
+        <span id="player-state-label">On Platform</span>
         <span class="game-hint__sep" aria-hidden="true">&middot;</span>
-        <span>Move pointer to steer &middot; Click or press Space to toggle tether &middot; Esc for title</span>
+        <span>A/D or &larr;/&rarr; Move &middot; Space/W/&uarr; Jump &middot; Shift/Click Launch &middot; R Reset &middot; Esc Title</span>
       </div>
     </section>
   </main>

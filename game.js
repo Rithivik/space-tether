@@ -1,5 +1,5 @@
 /**
- * Space Tether — Title Screen, Space Background Renderer & Orbital Demo Loop
+ * Space Tether — Title Screen, Space Background Renderer & Astronaut Platforming
  */
 (function () {
   const canvas = document.getElementById("space-canvas");
@@ -14,13 +14,16 @@
   const btnSound = document.getElementById("btn-sound");
   const btnCloseInstructions = document.getElementById("btn-close-instructions");
   const btnBack = document.getElementById("btn-back");
+  const btnReset = document.getElementById("btn-reset");
   const btnHudSound = document.getElementById("btn-hud-sound");
 
   const soundIconOn = document.getElementById("sound-icon-on");
   const soundIconOff = document.getElementById("sound-icon-off");
   const soundLabel = document.getElementById("sound-label");
   const hudSoundLabel = document.getElementById("hud-sound-label");
-  const tetherStateLabel = document.getElementById("tether-state-label");
+  const hudStatusLabel = document.getElementById("hud-status-label");
+  const statusDot = document.getElementById("status-dot");
+  const playerStateLabel = document.getElementById("player-state-label");
 
   const sound = new window.SoundManager();
 
@@ -32,43 +35,149 @@
   let width = 1280;
   let height = 720;
   let dpr = 1;
+  let scale = 1;
 
   // Space background layers
   let stars = [];
   let shootingStars = [];
   let nextShootingStarTime = 2.8;
 
-  // Pointer & keyboard input for subtle parallax and game steering
-  const pointer = { x: 0, y: 0, normX: 0, normY: 0, active: false };
-  const keys = { left: false, right: false, up: false, down: false };
+  // Visual particles (thruster puffs, landing dust, respawn ring)
+  let particles = [];
+  let rings = [];
 
-  // Minimal interactive orbital tether state for Play screen
-  const orbit = {
-    anchorX: 0,
-    anchorY: 0,
-    shipX: 0,
-    shipY: 0,
-    vx: 0,
-    vy: 0,
-    tethered: true,
-    tetherLength: 145,
-    trail: [],
+  // Pointer & keyboard input
+  const pointer = { x: 0, y: 0, normX: 0, normY: 0, active: false };
+  const keys = {
+    left: false,
+    right: false,
+    jumpHeld: false,
   };
 
+  // Safe platform layout (normalized positions keep levels balanced on any screen)
+  const PLATFORM_LAYOUT = [
+    { id: "start", cx: 0.14, cy: 0.78, w: 0.17, h: 18, label: "LAUNCH" },
+    { id: "relay", cx: 0.36, cy: 0.68, w: 0.14, h: 16, label: "DECK A" },
+    { id: "bridge", cx: 0.56, cy: 0.77, w: 0.135, h: 16, label: "BRIDGE" },
+    { id: "beacon", cx: 0.77, cy: 0.63, w: 0.14, h: 16, label: "DECK B" },
+    { id: "terrace", cx: 0.5, cy: 0.47, w: 0.15, h: 16, label: "HUB" },
+    { id: "station", cx: 0.23, cy: 0.39, w: 0.155, h: 18, label: "BAY" },
+    { id: "summit", cx: 0.8, cy: 0.35, w: 0.16, h: 18, label: "OUTPOST" },
+  ];
+
+  let platforms = [];
+  let checkpointId = "start";
+
+  // Small astronaut player state (x, y represent bottom-center of boots)
+  const player = {
+    x: 0,
+    y: 0,
+    vx: 0,
+    vy: 0,
+    w: 20,
+    h: 30,
+    facing: 1, // 1 right, -1 left
+    grounded: false,
+    currentPlatformId: "start",
+    coyoteTimer: 0,
+    jumpBufferTimer: 0,
+    launchReady: true,
+    launchAnimTimer: 0,
+    walkPhase: 0,
+    squashX: 1,
+    squashY: 1,
+    respawnFade: 1,
+  };
+
+  function buildPlatforms() {
+    platforms = PLATFORM_LAYOUT.map((def) => {
+      const pw = Math.max(108, Math.round(width * def.w));
+      const ph = Math.max(14, Math.round(def.h * scale));
+      const px = Math.round(Math.max(18, Math.min(width - pw - 18, width * def.cx - pw / 2)));
+      const py = Math.round(Math.max(92, Math.min(height - 96, height * def.cy)));
+      return {
+        id: def.id,
+        label: def.label,
+        x: px,
+        y: py,
+        w: pw,
+        h: ph,
+      };
+    });
+  }
+
+  function findPlatform(id) {
+    return platforms.find((p) => p.id === id) || platforms[0];
+  }
+
+  function placePlayerOnPlatform(platform, playSound = false) {
+    if (!platform) return;
+    player.x = platform.x + platform.w * 0.5;
+    player.y = platform.y;
+    player.vx = 0;
+    player.vy = 0;
+    player.grounded = true;
+    player.currentPlatformId = platform.id;
+    player.coyoteTimer = 0.12;
+    player.jumpBufferTimer = 0;
+    player.launchReady = true;
+    player.launchAnimTimer = 0;
+    player.squashX = 1.15;
+    player.squashY = 0.86;
+    player.respawnFade = 0;
+
+    rings.push({
+      x: player.x,
+      y: player.y - player.h * 0.5,
+      radius: 8,
+      maxRadius: 46,
+      alpha: 0.9,
+      color: "56, 189, 248",
+    });
+
+    if (playSound) {
+      sound.playRespawn();
+    }
+    syncPlayerHUD();
+  }
+
+  function resetToStart(playSound = false) {
+    checkpointId = "start";
+    particles = [];
+    rings = [];
+    placePlayerOnPlatform(findPlatform("start"), playSound);
+  }
+
   function resize() {
+    const prevPlatformId = player.currentPlatformId || checkpointId || "start";
+    const wasPlaying = mode === "playing";
+    const prevWidth = width || window.innerWidth;
+
     dpr = Math.min(window.devicePixelRatio || 1, 2);
     width = window.innerWidth;
     height = window.innerHeight;
+    scale = Math.max(0.76, Math.min(1.22, height / 720));
+
     canvas.width = Math.round(width * dpr);
     canvas.height = Math.round(height * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    orbit.anchorX = width * 0.5;
-    orbit.anchorY = height * 0.5;
-    if (!orbit.shipX && !orbit.shipY) {
-      resetOrbit();
-    }
+    buildPlatforms();
     generateStars();
+
+    if (wasPlaying) {
+      if (player.grounded) {
+        const p = findPlatform(prevPlatformId);
+        if (p) {
+          player.x = p.x + p.w * 0.5;
+          player.y = p.y;
+        }
+      } else {
+        player.x = Math.max(24, Math.min(width - 24, (player.x / Math.max(1, prevWidth)) * width));
+      }
+    } else {
+      placePlayerOnPlatform(findPlatform("start"), false);
+    }
   }
 
   function generateStars() {
@@ -78,8 +187,8 @@
       const layer = Math.random();
       const tintPick = Math.random();
       let color = "226, 238, 255";
-      if (tintPick > 0.86) color = "186, 230, 253"; // soft cyan star
-      else if (tintPick > 0.78) color = "253, 230, 180"; // warm amber star
+      if (tintPick > 0.86) color = "186, 230, 253";
+      else if (tintPick > 0.78) color = "253, 230, 180";
 
       stars.push({
         x: Math.random() * width,
@@ -90,7 +199,7 @@
         twinklePhase: Math.random() * Math.PI * 2,
         twinkleSpeed: 0.8 + Math.random() * 2.2,
         color,
-        parallax: 6 + layer * 22,
+        parallax: 5 + layer * 18,
       });
     }
   }
@@ -111,22 +220,22 @@
     });
   }
 
-  function resetOrbit() {
-    orbit.anchorX = width * 0.5;
-    orbit.anchorY = height * 0.5;
-    orbit.tetherLength = Math.min(165, Math.max(105, Math.min(width, height) * 0.23));
-    orbit.shipX = orbit.anchorX + orbit.tetherLength;
-    orbit.shipY = orbit.anchorY;
-    orbit.vx = 0;
-    orbit.vy = 215;
-    orbit.tethered = true;
-    orbit.trail = [];
-    updateTetherLabel();
-  }
-
-  function updateTetherLabel() {
-    tetherStateLabel.textContent = orbit.tethered ? "Tethered" : "Free Drift";
-    tetherStateLabel.style.color = orbit.tethered ? "#f59e0b" : "#38bdf8";
+  function spawnBurstParticles(x, y, dirX, dirY, count, color, speedMin, speedMax) {
+    for (let i = 0; i < count; i++) {
+      const spread = (Math.random() - 0.5) * 1.15;
+      const baseAngle = Math.atan2(dirY, dirX) + spread;
+      const spd = speedMin + Math.random() * (speedMax - speedMin);
+      particles.push({
+        x,
+        y,
+        vx: Math.cos(baseAngle) * spd,
+        vy: Math.sin(baseAngle) * spd,
+        life: 0,
+        maxLife: 0.26 + Math.random() * 0.26,
+        radius: 1.8 + Math.random() * 2.8,
+        color,
+      });
+    }
   }
 
   function syncSoundUI() {
@@ -137,6 +246,28 @@
     soundIconOff.classList.toggle("is-hidden", enabled);
     soundLabel.textContent = enabled ? "Sound: On" : "Sound: Off";
     hudSoundLabel.textContent = enabled ? "Sound: On" : "Sound: Off";
+  }
+
+  function syncPlayerHUD() {
+    if (player.launchReady) {
+      hudStatusLabel.textContent = "Thruster Ready";
+      statusDot.classList.remove("is-recharging");
+    } else {
+      hudStatusLabel.textContent = "Land to Recharge";
+      statusDot.classList.add("is-recharging");
+    }
+
+    if (player.grounded) {
+      const plat = findPlatform(player.currentPlatformId);
+      playerStateLabel.textContent = plat ? `Safe: ${plat.label}` : "On Platform";
+      playerStateLabel.style.color = "#7dd3fc";
+    } else if (player.launchAnimTimer > 0) {
+      playerStateLabel.textContent = "Launching";
+      playerStateLabel.style.color = "#f59e0b";
+    } else {
+      playerStateLabel.textContent = "In Orbit";
+      playerStateLabel.style.color = "#cbd5e1";
+    }
   }
 
   function openInstructions() {
@@ -162,7 +293,11 @@
     sound.playLaunch();
     mode = "playing";
     instructionsModal.hidden = true;
-    resetOrbit();
+    keys.left = false;
+    keys.right = false;
+    keys.jumpHeld = false;
+    buildPlatforms();
+    resetToStart(false);
 
     titleScreen.classList.remove("is-active");
     window.setTimeout(() => {
@@ -180,6 +315,9 @@
   function returnToTitle() {
     sound.playClick();
     mode = "title";
+    keys.left = false;
+    keys.right = false;
+    keys.jumpHeld = false;
 
     gameScreen.classList.remove("is-active");
     window.setTimeout(() => {
@@ -195,17 +333,98 @@
     });
   }
 
-  function toggleTether() {
-    if (mode !== "playing") return;
-    orbit.tethered = !orbit.tethered;
-    if (orbit.tethered) {
-      const dx = orbit.shipX - orbit.anchorX;
-      const dy = orbit.shipY - orbit.anchorY;
-      const dist = Math.hypot(dx, dy);
-      orbit.tetherLength = Math.max(75, Math.min(260, dist));
+  // Player actions
+  function triggerJump() {
+    const jumpSpeed = 468 * scale;
+    player.vy = -jumpSpeed;
+    player.grounded = false;
+    player.currentPlatformId = null;
+    player.coyoteTimer = 0;
+    player.jumpBufferTimer = 0;
+    player.squashX = 0.8;
+    player.squashY = 1.24;
+
+    spawnBurstParticles(player.x, player.y, 0, 1, 8, "186, 230, 253", 35, 95);
+    sound.playJump();
+    syncPlayerHUD();
+  }
+
+  function triggerLaunch(targetX = null, targetY = null) {
+    if (mode !== "playing" || !player.launchReady) return;
+
+    let dirX = 0;
+    let dirY = -1;
+
+    if (targetX !== null && targetY !== null) {
+      const dx = targetX - player.x;
+      const dy = targetY - (player.y - player.h * 0.5);
+      const dist = Math.hypot(dx, dy) || 1;
+      dirX = dx / dist;
+      dirY = dy / dist;
+      // Keep launches feeling buoyant and upward-assisted when clicking near level
+      if (dirY > -0.25) {
+        dirY = -0.58;
+        const norm = Math.hypot(dirX, dirY) || 1;
+        dirX /= norm;
+        dirY /= norm;
+      }
+    } else {
+      const moveInput = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+      if (moveInput !== 0) {
+        dirX = moveInput * 0.68;
+        dirY = -0.73;
+      } else {
+        dirX = player.facing * 0.28;
+        dirY = -0.96;
+      }
     }
-    sound.playTether(orbit.tethered);
-    updateTetherLabel();
+
+    const launchSpeed = 590 * scale;
+    player.vx = dirX * launchSpeed;
+    player.vy = dirY * launchSpeed;
+    if (Math.abs(dirX) > 0.08) {
+      player.facing = dirX >= 0 ? 1 : -1;
+    }
+
+    player.grounded = false;
+    player.currentPlatformId = null;
+    player.coyoteTimer = 0;
+    player.launchReady = false;
+    player.launchAnimTimer = 0.28;
+    player.squashX = 0.76;
+    player.squashY = 1.28;
+
+    spawnBurstParticles(
+      player.x - player.facing * 8,
+      player.y - 10,
+      -dirX,
+      -dirY,
+      16,
+      "251, 191, 36",
+      70,
+      200
+    );
+    spawnBurstParticles(
+      player.x - player.facing * 8,
+      player.y - 10,
+      -dirX,
+      -dirY,
+      8,
+      "125, 211, 252",
+      50,
+      140
+    );
+    rings.push({
+      x: player.x,
+      y: player.y - player.h * 0.45,
+      radius: 6,
+      maxRadius: 34,
+      alpha: 0.75,
+      color: "245, 158, 11",
+    });
+
+    sound.playLaunchBurst();
+    syncPlayerHUD();
   }
 
   // Event wiring
@@ -219,9 +438,13 @@
     sound.toggle();
     syncSoundUI();
   });
+  btnReset.addEventListener("click", () => {
+    resetToStart(true);
+    btnReset.blur();
+  });
   btnBack.addEventListener("click", returnToTitle);
 
-  [btnPlay, btnInstructions, btnSound, btnBack, btnHudSound].forEach((btn) => {
+  [btnPlay, btnInstructions, btnSound, btnBack, btnReset, btnHudSound].forEach((btn) => {
     btn.addEventListener("mouseenter", () => sound.playHover());
   });
 
@@ -229,7 +452,6 @@
     el.addEventListener("click", closeInstructions);
   });
 
-  // Unlock ambient audio gently on first interaction anywhere
   window.addEventListener(
     "pointerdown",
     () => {
@@ -246,9 +468,11 @@
     pointer.active = true;
   });
 
-  canvas.addEventListener("pointerdown", () => {
+  canvas.addEventListener("pointerdown", (event) => {
     if (mode === "playing") {
-      toggleTether();
+      pointer.x = event.clientX;
+      pointer.y = event.clientY;
+      triggerLaunch(event.clientX, event.clientY);
     }
   });
 
@@ -262,26 +486,216 @@
       return;
     }
 
-    if (mode === "playing") {
-      if (event.code === "Space" && !(event.target instanceof HTMLButtonElement)) {
-        event.preventDefault();
-        toggleTether();
+    if (mode !== "playing") return;
+
+    if (event.key === "ArrowLeft" || event.key === "a" || event.key === "A") {
+      keys.left = true;
+      event.preventDefault();
+    } else if (event.key === "ArrowRight" || event.key === "d" || event.key === "D") {
+      keys.right = true;
+      event.preventDefault();
+    } else if (
+      event.code === "Space" ||
+      event.key === "ArrowUp" ||
+      event.key === "w" ||
+      event.key === "W"
+    ) {
+      if (event.target instanceof HTMLButtonElement) return;
+      event.preventDefault();
+      if (!event.repeat) {
+        player.jumpBufferTimer = 0.13;
       }
-      if (event.key === "ArrowLeft" || event.key === "a" || event.key === "A") keys.left = true;
-      if (event.key === "ArrowRight" || event.key === "d" || event.key === "D") keys.right = true;
-      if (event.key === "ArrowUp" || event.key === "w" || event.key === "W") keys.up = true;
-      if (event.key === "ArrowDown" || event.key === "s" || event.key === "S") keys.down = true;
+      keys.jumpHeld = true;
+    } else if (event.key === "Shift") {
+      if (!event.repeat) {
+        triggerLaunch();
+      }
+    } else if (event.key === "r" || event.key === "R") {
+      resetToStart(true);
     }
   });
 
   window.addEventListener("keyup", (event) => {
-    if (event.key === "ArrowLeft" || event.key === "a" || event.key === "A") keys.left = false;
-    if (event.key === "ArrowRight" || event.key === "d" || event.key === "D") keys.right = false;
-    if (event.key === "ArrowUp" || event.key === "w" || event.key === "W") keys.up = false;
-    if (event.key === "ArrowDown" || event.key === "s" || event.key === "S") keys.down = false;
+    if (event.key === "ArrowLeft" || event.key === "a" || event.key === "A") {
+      keys.left = false;
+    } else if (event.key === "ArrowRight" || event.key === "d" || event.key === "D") {
+      keys.right = false;
+    } else if (
+      event.code === "Space" ||
+      event.key === "ArrowUp" ||
+      event.key === "w" ||
+      event.key === "W"
+    ) {
+      keys.jumpHeld = false;
+      // Variable jump height: release early while rising to trim arc cleanly
+      if (mode === "playing" && player.vy < -150 * scale && player.launchAnimTimer <= 0) {
+        player.vy *= 0.56;
+      }
+    }
+  });
+
+  window.addEventListener("blur", () => {
+    keys.left = false;
+    keys.right = false;
+    keys.jumpHeld = false;
   });
 
   window.addEventListener("resize", resize);
+
+  // Simulation update for active astronaut platformer
+  function updatePlayer(dt) {
+    const gravity = 780 * scale;
+    const maxRunSpeed = 295 * scale;
+    const groundAccel = 1950 * scale;
+    const airAccel = 1120 * scale;
+    const groundFriction = 1480 * scale;
+    const airDrag = 140 * scale;
+
+    const moveInput = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+    if (moveInput !== 0) {
+      player.facing = moveInput;
+      const accel = player.grounded ? groundAccel : airAccel;
+      player.vx += moveInput * accel * dt;
+      // Allow launch bursts to exceed run speed temporarily before gently damping down
+      if (player.grounded || Math.abs(player.vx) <= maxRunSpeed) {
+        player.vx = Math.max(-maxRunSpeed, Math.min(maxRunSpeed, player.vx));
+      } else {
+        player.vx *= Math.pow(0.96, dt * 60);
+      }
+    } else {
+      const drag = player.grounded ? groundFriction : airDrag;
+      if (Math.abs(player.vx) <= drag * dt) {
+        player.vx = 0;
+      } else {
+        player.vx -= Math.sign(player.vx) * drag * dt;
+      }
+    }
+
+    // Coyote time & jump buffer
+    if (player.grounded) {
+      player.coyoteTimer = 0.12;
+    } else {
+      player.coyoteTimer = Math.max(0, player.coyoteTimer - dt);
+    }
+
+    if (player.jumpBufferTimer > 0) {
+      player.jumpBufferTimer = Math.max(0, player.jumpBufferTimer - dt);
+      if (player.coyoteTimer > 0) {
+        triggerJump();
+      }
+    }
+
+    if (player.launchAnimTimer > 0) {
+      player.launchAnimTimer = Math.max(0, player.launchAnimTimer - dt);
+      if (Math.random() < 0.7) {
+        spawnBurstParticles(
+          player.x - player.facing * 8,
+          player.y - 8,
+          -player.vx * 0.01,
+          -player.vy * 0.01 + 0.5,
+          1,
+          Math.random() < 0.65 ? "245, 158, 11" : "125, 211, 252",
+          20,
+          65
+        );
+      }
+    }
+
+    const prevY = player.y;
+    const prevGrounded = player.grounded;
+
+    player.vy = Math.min(820 * scale, player.vy + gravity * dt);
+    player.x += player.vx * dt;
+    player.y += player.vy * dt;
+
+    // Gentle side boundaries so the astronaut stays visible in the orbital arena
+    const margin = 18;
+    if (player.x < margin) {
+      player.x = margin;
+      player.vx = Math.max(0, -player.vx * 0.25);
+    } else if (player.x > width - margin) {
+      player.x = width - margin;
+      player.vx = Math.min(0, -player.vx * 0.25);
+    }
+
+    // One-way safe platform collision (land cleanly on top, pass cleanly upward through underside)
+    let landedPlatform = null;
+    const footHalfW = player.w * 0.46;
+
+    if (player.vy >= 0) {
+      for (let i = 0; i < platforms.length; i++) {
+        const p = platforms[i];
+        const withinX = player.x + footHalfW >= p.x + 2 && player.x - footHalfW <= p.x + p.w - 2;
+        const crossedTop = prevY <= p.y + 8 && player.y >= p.y;
+        if (withinX && crossedTop) {
+          landedPlatform = p;
+          break;
+        }
+      }
+    }
+
+    if (landedPlatform) {
+      const impactVy = player.vy;
+      player.y = landedPlatform.y;
+      player.vy = 0;
+      player.grounded = true;
+      player.currentPlatformId = landedPlatform.id;
+      checkpointId = landedPlatform.id;
+      player.launchReady = true;
+
+      if (!prevGrounded && impactVy > 95 * scale) {
+        player.squashX = 1.24;
+        player.squashY = 0.78;
+        spawnBurstParticles(player.x, player.y, 0, -0.3, 6, "148, 163, 184", 24, 70);
+        sound.playLand();
+      }
+    } else {
+      player.grounded = false;
+      player.currentPlatformId = null;
+    }
+
+    // Respawn on last safe platform if astronaut drifts off below the viewport
+    if (player.y > height + 95) {
+      placePlayerOnPlatform(findPlatform(checkpointId), true);
+    }
+
+    // Smooth walk cycle & squash/stretch recovery
+    if (player.grounded && Math.abs(player.vx) > 12) {
+      player.walkPhase += Math.abs(player.vx) * dt * 0.065;
+    } else {
+      player.walkPhase *= 0.85;
+    }
+
+    player.squashX += (1 - player.squashX) * Math.min(1, dt * 12);
+    player.squashY += (1 - player.squashY) * Math.min(1, dt * 12);
+    player.respawnFade = Math.min(1, player.respawnFade + dt * 4);
+
+    syncPlayerHUD();
+  }
+
+  function updateEffects(dt) {
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const pt = particles[i];
+      pt.life += dt;
+      if (pt.life >= pt.maxLife) {
+        particles.splice(i, 1);
+        continue;
+      }
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      pt.vx *= Math.pow(0.92, dt * 60);
+      pt.vy *= Math.pow(0.92, dt * 60);
+    }
+
+    for (let i = rings.length - 1; i >= 0; i--) {
+      const r = rings[i];
+      r.radius += (r.maxRadius - r.radius) * Math.min(1, dt * 8);
+      r.alpha -= dt * 2.1;
+      if (r.alpha <= 0.02) {
+        rings.splice(i, 1);
+      }
+    }
+  }
 
   // Rendering helpers
   function drawBackground(time) {
@@ -292,7 +706,6 @@
     ctx.fillStyle = base;
     ctx.fillRect(0, 0, width, height);
 
-    // Subtle cosmic nebula glows
     const ox = pointer.normX * 14;
     const oy = pointer.normY * 10;
 
@@ -318,8 +731,8 @@
       height * 0.72 + oy,
       Math.max(width, height) * 0.42
     );
-    amberNebula.addColorStop(0, "rgba(245, 158, 11, 0.09)");
-    amberNebula.addColorStop(0.45, "rgba(88, 28, 135, 0.07)");
+    amberNebula.addColorStop(0, "rgba(245, 158, 11, 0.08)");
+    amberNebula.addColorStop(0.45, "rgba(88, 28, 135, 0.06)");
     amberNebula.addColorStop(1, "rgba(0, 0, 0, 0)");
     ctx.fillStyle = amberNebula;
     ctx.fillRect(0, 0, width, height);
@@ -364,7 +777,7 @@
 
       // Delicate ambient background tether satellites drifting slowly
       const orbitAngle = time * 0.14;
-      const s1x = width * 0.16 + Math.cos(orbitAngle) * 26 - ox * 0.8;
+      const s1x = width * 0.14 + Math.cos(orbitAngle) * 26 - ox * 0.8;
       const s1y = height * 0.72 + Math.sin(orbitAngle) * 18 - oy * 0.8;
       const s2x = s1x + Math.cos(orbitAngle * 1.6 + 1.1) * 74;
       const s2y = s1y + Math.sin(orbitAngle * 1.6 + 1.1) * 44;
@@ -394,7 +807,7 @@
   function updateAndDrawStars(dt, time) {
     for (let i = 0; i < stars.length; i++) {
       const s = stars[i];
-      s.x -= s.speed * dt * 0.55;
+      s.x -= s.speed * dt * (mode === "title" ? 0.55 : 0.25);
       if (s.x < -20) {
         s.x = width + 20;
         s.y = Math.random() * height;
@@ -411,7 +824,6 @@
       ctx.fill();
     }
 
-    // Occasional distant shooting star
     nextShootingStarTime -= dt;
     if (nextShootingStarTime <= 0) {
       spawnShootingStar();
@@ -448,155 +860,276 @@
     }
   }
 
-  function updateAndDrawOrbit(dt) {
-    const accel = 420;
-    if (keys.left) orbit.vx -= accel * dt;
-    if (keys.right) orbit.vx += accel * dt;
-    if (keys.up) orbit.vy -= accel * dt;
-    if (keys.down) orbit.vy += accel * dt;
-
-    // Gentle attraction to pointer when moving mouse during play
-    if (pointer.active && !orbit.tethered) {
-      const pdx = pointer.x - orbit.shipX;
-      const pdy = pointer.y - orbit.shipY;
-      const pdist = Math.hypot(pdx, pdy);
-      if (pdist > 20) {
-        orbit.vx += (pdx / pdist) * 140 * dt;
-        orbit.vy += (pdy / pdist) * 140 * dt;
-      }
-    }
-
-    // Light space damping
-    const damping = Math.pow(orbit.tethered ? 0.992 : 0.985, dt * 60);
-    orbit.vx *= damping;
-    orbit.vy *= damping;
-
-    orbit.shipX += orbit.vx * dt;
-    orbit.shipY += orbit.vy * dt;
-
-    // Enforce taut orbital tether constraint
-    if (orbit.tethered) {
-      const dx = orbit.shipX - orbit.anchorX;
-      const dy = orbit.shipY - orbit.anchorY;
-      const dist = Math.hypot(dx, dy) || 1;
-      const nx = dx / dist;
-      const ny = dy / dist;
-
-      orbit.shipX = orbit.anchorX + nx * orbit.tetherLength;
-      orbit.shipY = orbit.anchorY + ny * orbit.tetherLength;
-
-      const radialVel = orbit.vx * nx + orbit.vy * ny;
-      orbit.vx -= radialVel * nx;
-      orbit.vy -= radialVel * ny;
-
-      // Subtle cruise velocity so the craft stays gracefully orbiting
-      const speed = Math.hypot(orbit.vx, orbit.vy);
-      if (speed < 130) {
-        const tx = -ny;
-        const ty = nx;
-        const dir = orbit.vx * tx + orbit.vy * ty >= 0 ? 1 : -1;
-        orbit.vx += tx * dir * 120 * dt;
-        orbit.vy += ty * dir * 120 * dt;
-      }
-    } else {
-      // Soft screen wrap in free drift mode
-      if (orbit.shipX < 0) orbit.shipX += width;
-      if (orbit.shipX > width) orbit.shipX -= width;
-      if (orbit.shipY < 0) orbit.shipY += height;
-      if (orbit.shipY > height) orbit.shipY -= height;
-    }
-
-    orbit.trail.push({ x: orbit.shipX, y: orbit.shipY });
-    if (orbit.trail.length > 36) orbit.trail.shift();
-
-    // Orbit ring guide
+  function drawPlatforms(time) {
     ctx.save();
-    ctx.strokeStyle = "rgba(148, 163, 184, 0.14)";
-    ctx.lineWidth = 1;
-    ctx.setLineDash([4, 7]);
+    for (let i = 0; i < platforms.length; i++) {
+      const p = platforms[i];
+      const isActive = player.currentPlatformId === p.id;
+      const isCheckpoint = checkpointId === p.id;
+      const accent = isActive ? "#34d399" : isCheckpoint ? "#38bdf8" : "#60a5fa";
+      const bevel = 6;
+
+      // Subtle under-glow halo
+      const glow = ctx.createRadialGradient(
+        p.x + p.w / 2,
+        p.y + p.h * 0.5,
+        8,
+        p.x + p.w / 2,
+        p.y + p.h * 0.5,
+        p.w * 0.62
+      );
+      glow.addColorStop(0, isActive ? "rgba(52, 211, 153, 0.2)" : "rgba(56, 189, 248, 0.12)");
+      glow.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = glow;
+      ctx.fillRect(p.x - 24, p.y - 18, p.w + 48, p.h + 40);
+
+      // Station hull body (chamfered bottom corners)
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(p.x + p.w, p.y);
+      ctx.lineTo(p.x + p.w, p.y + p.h - bevel);
+      ctx.lineTo(p.x + p.w - bevel, p.y + p.h);
+      ctx.lineTo(p.x + bevel, p.y + p.h);
+      ctx.lineTo(p.x, p.y + p.h - bevel);
+      ctx.closePath();
+
+      const bodyGrad = ctx.createLinearGradient(p.x, p.y, p.x, p.y + p.h);
+      bodyGrad.addColorStop(0, "#1e2f4f");
+      bodyGrad.addColorStop(1, "#0b1428");
+      ctx.fillStyle = bodyGrad;
+      ctx.fill();
+
+      ctx.strokeStyle = isActive ? "rgba(52, 211, 153, 0.65)" : "rgba(125, 211, 252, 0.34)";
+      ctx.lineWidth = 1.25;
+      ctx.stroke();
+
+      // Safe top landing strip
+      ctx.fillStyle = accent;
+      ctx.fillRect(p.x + 2, p.y, p.w - 4, 3);
+
+      // Subtle panel divider ticks & running beacon lights
+      const pulse = 0.55 + 0.45 * Math.sin(time * 3 + i * 0.9);
+      ctx.fillStyle = isActive
+        ? `rgba(52, 211, 153, ${pulse.toFixed(2)})`
+        : `rgba(125, 211, 252, ${(pulse * 0.8).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(p.x + 12, p.y + p.h * 0.58, 2, 0, Math.PI * 2);
+      ctx.arc(p.x + p.w - 12, p.y + p.h * 0.58, 2, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Platform ID label
+      ctx.font = "600 10px \"Cascadia Code\", Consolas, ui-monospace, monospace";
+      ctx.fillStyle = isActive ? "rgba(167, 243, 208, 0.85)" : "rgba(148, 163, 184, 0.65)";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(p.label, p.x + p.w / 2, p.y + p.h * 0.6);
+    }
+    ctx.restore();
+  }
+
+  function drawLaunchPreview() {
+    if (!pointer.active || !player.launchReady) return;
+
+    const ox = player.x;
+    const oy = player.y - player.h * 0.5;
+    const dx = pointer.x - ox;
+    const dy = pointer.y - oy;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 42) return;
+
+    let nx = dx / dist;
+    let ny = dy / dist;
+    if (ny > -0.25) {
+      ny = -0.58;
+      const n = Math.hypot(nx, ny) || 1;
+      nx /= n;
+      ny /= n;
+    }
+
+    const previewLen = Math.min(82, dist * 0.45);
+    ctx.save();
+    ctx.setLineDash([4, 6]);
+    ctx.strokeStyle = "rgba(245, 158, 11, 0.42)";
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.arc(orbit.anchorX, orbit.anchorY, orbit.tetherLength, 0, Math.PI * 2);
+    ctx.moveTo(ox, oy);
+    ctx.lineTo(ox + nx * previewLen, oy + ny * previewLen);
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Motion trail
-    for (let i = 1; i < orbit.trail.length; i++) {
-      const p0 = orbit.trail[i - 1];
-      const p1 = orbit.trail[i];
-      if (Math.hypot(p1.x - p0.x, p1.y - p0.y) > 100) continue;
-      const a = (i / orbit.trail.length) * 0.45;
-      ctx.strokeStyle = `rgba(245, 158, 11, ${a.toFixed(3)})`;
-      ctx.lineWidth = 1 + (i / orbit.trail.length) * 2;
+    ctx.fillStyle = "rgba(251, 191, 36, 0.72)";
+    ctx.beginPath();
+    ctx.arc(ox + nx * previewLen, oy + ny * previewLen, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawEffects() {
+    ctx.save();
+    for (let i = 0; i < rings.length; i++) {
+      const r = rings[i];
+      ctx.strokeStyle = `rgba(${r.color}, ${Math.max(0, r.alpha).toFixed(3)})`;
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(p0.x, p0.y);
-      ctx.lineTo(p1.x, p1.y);
+      ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
       ctx.stroke();
     }
 
-    // Active tether line
-    if (orbit.tethered) {
-      const grad = ctx.createLinearGradient(orbit.anchorX, orbit.anchorY, orbit.shipX, orbit.shipY);
-      grad.addColorStop(0, "#38bdf8");
-      grad.addColorStop(0.55, "#e0f2fe");
-      grad.addColorStop(1, "#f59e0b");
-
-      ctx.strokeStyle = "rgba(56, 189, 248, 0.25)";
-      ctx.lineWidth = 7;
+    for (let i = 0; i < particles.length; i++) {
+      const pt = particles[i];
+      const alpha = 1 - pt.life / pt.maxLife;
+      ctx.fillStyle = `rgba(${pt.color}, ${(alpha * 0.9).toFixed(3)})`;
       ctx.beginPath();
-      ctx.moveTo(orbit.anchorX, orbit.anchorY);
-      ctx.lineTo(orbit.shipX, orbit.shipY);
-      ctx.stroke();
+      ctx.arc(pt.x, pt.y, pt.radius * (0.4 + alpha * 0.6), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
 
-      ctx.strokeStyle = grad;
-      ctx.lineWidth = 2.4;
+  function drawAstronaut(time) {
+    ctx.save();
+    ctx.globalAlpha = 0.2 + 0.8 * player.respawnFade;
+
+    // Ground contact shadow when close to a platform surface
+    if (player.grounded) {
+      ctx.fillStyle = "rgba(2, 6, 23, 0.55)";
       ctx.beginPath();
-      ctx.moveTo(orbit.anchorX, orbit.anchorY);
-      ctx.lineTo(orbit.shipX, orbit.shipY);
-      ctx.stroke();
+      ctx.ellipse(player.x, player.y + 1, 11 * scale, 3.2 * scale, 0, 0, Math.PI * 2);
+      ctx.fill();
     }
 
-    // Anchor node
-    const anchorGlow = ctx.createRadialGradient(orbit.anchorX, orbit.anchorY, 4, orbit.anchorX, orbit.anchorY, 44);
-    anchorGlow.addColorStop(0, "rgba(56, 189, 248, 0.45)");
-    anchorGlow.addColorStop(1, "rgba(56, 189, 248, 0)");
-    ctx.fillStyle = anchorGlow;
-    ctx.beginPath();
-    ctx.arc(orbit.anchorX, orbit.anchorY, 44, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.translate(player.x, player.y);
 
-    ctx.fillStyle = "#0b1528";
-    ctx.strokeStyle = "#38bdf8";
-    ctx.lineWidth = 2.5;
+    // Subtle velocity tilt + facing direction + squash/stretch
+    const tilt = Math.max(-0.22, Math.min(0.22, player.vx * 0.00055));
+    ctx.rotate(tilt);
+    ctx.scale(player.facing * player.squashX * scale, player.squashY * scale);
+
+    const stride = player.grounded && Math.abs(player.vx) > 12 ? Math.sin(player.walkPhase) : 0;
+    const airTuck = player.grounded ? 0 : -1.5;
+
+    // Subtle thruster flame on backpack during launch boost
+    if (player.launchAnimTimer > 0) {
+      const flicker = 8 + Math.random() * 8;
+      ctx.fillStyle = "rgba(245, 158, 11, 0.9)";
+      ctx.beginPath();
+      ctx.moveTo(-11, -10);
+      ctx.lineTo(-14 - flicker * 0.5, -2 + flicker);
+      ctx.lineTo(-5, -9);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = "rgba(224, 242, 254, 0.95)";
+      ctx.beginPath();
+      ctx.moveTo(-10, -10);
+      ctx.lineTo(-11 - flicker * 0.25, -4 + flicker * 0.55);
+      ctx.lineTo(-6.5, -9.5);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Back leg
+    ctx.strokeStyle = "#94a3b8";
+    ctx.lineWidth = 4.6;
+    ctx.lineCap = "round";
     ctx.beginPath();
-    ctx.arc(orbit.anchorX, orbit.anchorY, 14, 0, Math.PI * 2);
+    ctx.moveTo(-2, -10);
+    ctx.lineTo(-3 - stride * 4.5, -2 + airTuck);
+    ctx.stroke();
+
+    // Life-support backpack (jetpack)
+    ctx.fillStyle = "#475569";
+    ctx.strokeStyle = "#1e293b";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.roundRect(-12, -22, 7.5, 13, 2.5);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = "#e0f2fe";
+    // Tether/launch status LED on backpack
+    const ledColor = player.launchReady ? "#38bdf8" : "#f59e0b";
+    ctx.fillStyle = ledColor;
     ctx.beginPath();
-    ctx.arc(orbit.anchorX, orbit.anchorY, 4.5, 0, Math.PI * 2);
+    ctx.arc(-8.2, -19, 1.5, 0, Math.PI * 2);
     ctx.fill();
 
-    // Craft
-    const heading = Math.atan2(orbit.vy, orbit.vx);
-    ctx.translate(orbit.shipX, orbit.shipY);
-    ctx.rotate(heading);
-    ctx.fillStyle = "#0b1528";
-    ctx.strokeStyle = "#f59e0b";
-    ctx.lineWidth = 2.4;
+    // Torso spacesuit
+    ctx.fillStyle = "#e2e8f0";
+    ctx.strokeStyle = "#334155";
+    ctx.lineWidth = 1.2;
     ctx.beginPath();
-    ctx.moveTo(15, 0);
-    ctx.lineTo(-10, -9);
-    ctx.lineTo(-6, 0);
-    ctx.lineTo(-10, 9);
-    ctx.closePath();
+    ctx.roundRect(-6.5, -21, 13, 13, 4.5);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = "#fef3c7";
+    // Chest control stripe
+    ctx.fillStyle = "#0ea5e9";
+    ctx.fillRect(-2.5, -17.5, 6.5, 2.6);
+
+    // Front leg
+    ctx.strokeStyle = "#e2e8f0";
+    ctx.lineWidth = 4.8;
     ctx.beginPath();
-    ctx.arc(-1, 0, 2.8, 0, Math.PI * 2);
+    ctx.moveTo(2.2, -10);
+    ctx.lineTo(2.5 + stride * 4.5, -2 + airTuck * 0.5);
+    ctx.stroke();
+
+    // Boots
+    ctx.fillStyle = "#334155";
+    ctx.beginPath();
+    ctx.roundRect(-5.6 - stride * 4.5, -3.5 + airTuck, 5.5, 3.5, 1.5);
+    ctx.roundRect(0.2 + stride * 4.5, -3.5 + airTuck * 0.5, 5.6, 3.5, 1.5);
     ctx.fill();
+
+    // Front arm swinging subtly
+    ctx.strokeStyle = "#cbd5e1";
+    ctx.lineWidth = 3.8;
+    ctx.beginPath();
+    ctx.moveTo(2, -18);
+    ctx.lineTo(6 - stride * 3.2, -12 + (player.grounded ? 0 : -2.5));
+    ctx.stroke();
+
+    // Helmet antenna
+    ctx.strokeStyle = "#94a3b8";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(-2, -31);
+    ctx.lineTo(-4.5, -36);
+    ctx.stroke();
+
+    const tipGlow = 0.7 + 0.3 * Math.sin(time * 5);
+    ctx.fillStyle = player.launchReady
+      ? `rgba(56, 189, 248, ${tipGlow.toFixed(2)})`
+      : `rgba(245, 158, 11, ${tipGlow.toFixed(2)})`;
+    ctx.beginPath();
+    ctx.arc(-4.8, -36.5, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Helmet outer shell
+    ctx.fillStyle = "#f8fafc";
+    ctx.strokeStyle = "#334155";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(0.5, -26.5, 8.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Reflective cyan-tinted visor
+    const visorGrad = ctx.createLinearGradient(-2, -31, 8, -22);
+    visorGrad.addColorStop(0, "#0284c7");
+    visorGrad.addColorStop(0.55, "#0f172a");
+    visorGrad.addColorStop(1, "#082f49");
+    ctx.fillStyle = visorGrad;
+    ctx.beginPath();
+    ctx.roundRect(-1.5, -30.5, 9.2, 7.6, 3.6);
+    ctx.fill();
+
+    // Crisp visor highlight glint
+    ctx.fillStyle = "rgba(224, 242, 254, 0.8)";
+    ctx.beginPath();
+    ctx.ellipse(2.2, -28.4, 2.2, 1.0, -0.35, 0, Math.PI * 2);
+    ctx.fill();
+
     ctx.restore();
   }
 
@@ -609,8 +1142,14 @@
 
     drawBackground(time);
     updateAndDrawStars(dt, time);
+
     if (mode === "playing") {
-      updateAndDrawOrbit(dt);
+      updatePlayer(dt);
+      updateEffects(dt);
+      drawLaunchPreview();
+      drawPlatforms(time);
+      drawEffects();
+      drawAstronaut(time);
     }
 
     requestAnimationFrame(frame);
@@ -619,5 +1158,6 @@
   // Boot
   resize();
   syncSoundUI();
+  syncPlayerHUD();
   requestAnimationFrame(frame);
 })();
