@@ -65,7 +65,20 @@
     { id: "summit", cx: 0.8, cy: 0.35, w: 0.16, h: 18, label: "OUTPOST" },
   ];
 
+  // Tether anchor layout positioned in the gaps between safe platforms
+  const ANCHOR_LAYOUT = [
+    { id: "a1", cx: 0.25, cy: 0.56, label: "A-01" },
+    { id: "a2", cx: 0.46, cy: 0.58, label: "A-02" },
+    { id: "a3", cx: 0.66, cy: 0.55, label: "A-03" },
+    { id: "a4", cx: 0.36, cy: 0.31, label: "A-04" },
+    { id: "a5", cx: 0.65, cy: 0.28, label: "A-05" },
+  ];
+
   let platforms = [];
+  let anchors = [];
+  let nearestAnchor = null;
+  let lastLockedAnchorId = null;
+  let anchorLockCooldown = 0;
   let checkpointId = "start";
 
   // Small astronaut player state (x, y represent bottom-center of boots)
@@ -102,6 +115,27 @@
         y: py,
         w: pw,
         h: ph,
+      };
+    });
+  }
+
+  function buildAnchors() {
+    const range = Math.round(188 * scale);
+    const prevById = new Map(anchors.map((a) => [a.id, a]));
+    anchors = ANCHOR_LAYOUT.map((def, idx) => {
+      const prev = prevById.get(def.id);
+      return {
+        id: def.id,
+        label: def.label,
+        x: Math.round(Math.max(48, Math.min(width - 48, width * def.cx))),
+        y: Math.round(Math.max(76, Math.min(height - 140, height * def.cy))),
+        range,
+        phase: idx * 1.25,
+        inRange: false,
+        isNearest: false,
+        highlight: prev ? prev.highlight : 0, // 0..1 smooth primary highlight
+        nearGlow: prev ? prev.nearGlow : 0,   // 0..1 smooth secondary range glow
+        distance: Infinity,
       };
     });
   }
@@ -163,6 +197,7 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     buildPlatforms();
+    buildAnchors();
     generateStars();
 
     if (wasPlaying) {
@@ -249,11 +284,16 @@
   }
 
   function syncPlayerHUD() {
-    if (player.launchReady) {
-      hudStatusLabel.textContent = "Thruster Ready";
+    if (nearestAnchor) {
+      hudStatusLabel.textContent = `Anchor Ready (${nearestAnchor.label})`;
       statusDot.classList.remove("is-recharging");
+      statusDot.classList.add("is-anchor");
+    } else if (player.launchReady) {
+      hudStatusLabel.textContent = "Thruster Ready";
+      statusDot.classList.remove("is-recharging", "is-anchor");
     } else {
       hudStatusLabel.textContent = "Land to Recharge";
+      statusDot.classList.remove("is-anchor");
       statusDot.classList.add("is-recharging");
     }
 
@@ -261,6 +301,9 @@
       const plat = findPlatform(player.currentPlatformId);
       playerStateLabel.textContent = plat ? `Safe: ${plat.label}` : "On Platform";
       playerStateLabel.style.color = "#7dd3fc";
+    } else if (nearestAnchor) {
+      playerStateLabel.textContent = "Anchor In Range";
+      playerStateLabel.style.color = "#fbbf24";
     } else if (player.launchAnimTimer > 0) {
       playerStateLabel.textContent = "Launching";
       playerStateLabel.style.color = "#f59e0b";
@@ -297,6 +340,9 @@
     keys.right = false;
     keys.jumpHeld = false;
     buildPlatforms();
+    buildAnchors();
+    lastLockedAnchorId = null;
+    nearestAnchor = null;
     resetToStart(false);
 
     titleScreen.classList.remove("is-active");
@@ -673,6 +719,48 @@
     syncPlayerHUD();
   }
 
+  function updateAnchors(dt) {
+    anchorLockCooldown = Math.max(0, anchorLockCooldown - dt);
+    const px = player.x;
+    const py = player.y - player.h * 0.52;
+
+    let closest = null;
+    let closestDist = Infinity;
+
+    for (let i = 0; i < anchors.length; i++) {
+      const a = anchors[i];
+      const dist = Math.hypot(a.x - px, a.y - py);
+      a.distance = dist;
+      a.inRange = dist <= a.range;
+      a.isNearest = false;
+      if (a.inRange && dist < closestDist) {
+        closestDist = dist;
+        closest = a;
+      }
+    }
+
+    if (closest) {
+      closest.isNearest = true;
+    }
+
+    nearestAnchor = closest;
+
+    if (closest && closest.id !== lastLockedAnchorId && anchorLockCooldown <= 0) {
+      sound.playAnchorLock();
+      anchorLockCooldown = 0.22;
+    }
+    lastLockedAnchorId = closest ? closest.id : null;
+
+    const lerpRate = Math.min(1, dt * 11);
+    for (let i = 0; i < anchors.length; i++) {
+      const a = anchors[i];
+      const targetHighlight = a.isNearest ? 1 : 0;
+      const targetNear = a.inRange ? 1 : 0;
+      a.highlight += (targetHighlight - a.highlight) * lerpRate;
+      a.nearGlow += (targetNear - a.nearGlow) * lerpRate;
+    }
+  }
+
   function updateEffects(dt) {
     for (let i = particles.length - 1; i >= 0; i--) {
       const pt = particles[i];
@@ -927,6 +1015,186 @@
     ctx.restore();
   }
 
+  function drawAnchors(time) {
+    const playerBackX = player.x - player.facing * 5 * scale;
+    const playerBackY = player.y - player.h * 0.56 * scale;
+
+    ctx.save();
+
+    // First draw the soft tether link guide line behind the anchor & astronaut
+    if (nearestAnchor && nearestAnchor.highlight > 0.05) {
+      const a = nearestAnchor;
+      const h = a.highlight;
+      const pulse = 0.65 + 0.35 * Math.sin(time * 5.2);
+
+      // Subtle dashed interaction radius ring around the usable anchor
+      ctx.save();
+      ctx.strokeStyle = `rgba(56, 189, 248, ${(0.14 * h).toFixed(3)})`;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([6, 8]);
+      ctx.beginPath();
+      ctx.arc(a.x, a.y, a.range, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+
+      // Animated dashed tether preview line between astronaut and highlighted anchor
+      const lineGrad = ctx.createLinearGradient(playerBackX, playerBackY, a.x, a.y);
+      lineGrad.addColorStop(0, `rgba(245, 158, 11, ${(0.72 * h).toFixed(3)})`);
+      lineGrad.addColorStop(0.5, `rgba(224, 242, 254, ${(0.55 * h * pulse).toFixed(3)})`);
+      lineGrad.addColorStop(1, `rgba(56, 189, 248, ${(0.88 * h).toFixed(3)})`);
+
+      ctx.strokeStyle = lineGrad;
+      ctx.lineWidth = 1.8;
+      ctx.setLineDash([6, 7]);
+      ctx.lineDashOffset = -time * 28;
+      ctx.beginPath();
+      ctx.moveTo(playerBackX, playerBackY);
+      ctx.lineTo(a.x, a.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.lineDashOffset = 0;
+    }
+
+    // Draw each anchor node
+    for (let i = 0; i < anchors.length; i++) {
+      const a = anchors[i];
+      const h = a.highlight;
+      const n = a.nearGlow;
+      const bob = Math.sin(time * 1.8 + a.phase) * 2.2;
+      const ax = a.x;
+      const ay = a.y + bob;
+      const pulse = 0.68 + 0.32 * Math.sin(time * 4.5 + a.phase);
+
+      // Ambient halo (subtle when idle, warm & bright when highlighted)
+      const haloRadius = (26 + h * 30 + n * 8) * scale;
+      const halo = ctx.createRadialGradient(ax, ay, 2, ax, ay, haloRadius);
+      if (h > 0.05) {
+        halo.addColorStop(0, `rgba(56, 189, 248, ${(0.42 * h + 0.12).toFixed(3)})`);
+        halo.addColorStop(0.45, `rgba(245, 158, 11, ${(0.18 * h).toFixed(3)})`);
+        halo.addColorStop(1, "rgba(0, 0, 0, 0)");
+      } else {
+        halo.addColorStop(0, `rgba(125, 211, 252, ${(0.12 + n * 0.18).toFixed(3)})`);
+        halo.addColorStop(1, "rgba(0, 0, 0, 0)");
+      }
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(ax, ay, haloRadius, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Secondary gentle ring for other anchors within range
+      if (n > 0.05 && h < 0.5) {
+        ctx.strokeStyle = `rgba(125, 211, 252, ${(0.38 * n).toFixed(3)})`;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(ax, ay, (18 + 3 * pulse) * scale, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Rotating segmented targeting reticle when highlighted
+      if (h > 0.04) {
+        ctx.save();
+        ctx.translate(ax, ay);
+        ctx.rotate(time * 1.15);
+        const reticleR = (21 + (1 - h) * 8 + 2.5 * pulse) * scale;
+        ctx.strokeStyle = `rgba(251, 191, 36, ${(0.9 * h).toFixed(3)})`;
+        ctx.lineWidth = 2.1;
+        ctx.lineCap = "round";
+        for (let seg = 0; seg < 4; seg++) {
+          const start = seg * (Math.PI / 2) + 0.28;
+          const end = (seg + 1) * (Math.PI / 2) - 0.28;
+          ctx.beginPath();
+          ctx.arc(0, 0, reticleR, start, end);
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // Inner crisp cyan highlight ring
+        ctx.strokeStyle = `rgba(186, 230, 253, ${(0.75 * h).toFixed(3)})`;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(ax, ay, 15.5 * scale, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Anchor outer octagonal housing
+      const outerR = (10.5 + h * 1.8) * scale;
+      ctx.fillStyle = h > 0.2 ? "#0e223d" : "#0b1426";
+      ctx.strokeStyle =
+        h > 0.05
+          ? `rgba(125, 211, 252, ${(0.62 + 0.38 * h).toFixed(3)})`
+          : `rgba(148, 163, 184, ${(0.48 + 0.3 * n).toFixed(3)})`;
+      ctx.lineWidth = h > 0.2 ? 2.1 : 1.5;
+      ctx.beginPath();
+      for (let s = 0; s < 6; s++) {
+        const ang = (s * Math.PI) / 3 - Math.PI / 6;
+        const vx = ax + Math.cos(ang) * outerR;
+        const vy = ay + Math.sin(ang) * outerR;
+        if (s === 0) ctx.moveTo(vx, vy);
+        else ctx.lineTo(vx, vy);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Anchor docking arms (4 crisp diagonal prongs)
+      const prongIn = (outerR + 0.5);
+      const prongOut = (outerR + 4.5 * scale);
+      ctx.strokeStyle = h > 0.2 ? "rgba(251, 191, 36, 0.9)" : "rgba(148, 163, 184, 0.38)";
+      ctx.lineWidth = 1.5;
+      ctx.lineCap = "round";
+      for (let p = 0; p < 4; p++) {
+        const ang = p * (Math.PI / 2) + Math.PI / 4;
+        ctx.beginPath();
+        ctx.moveTo(ax + Math.cos(ang) * prongIn, ay + Math.sin(ang) * prongIn);
+        ctx.lineTo(ax + Math.cos(ang) * prongOut, ay + Math.sin(ang) * prongOut);
+        ctx.stroke();
+      }
+
+      // Luminous inner core
+      const coreR = (3.8 + h * 1.4 * pulse) * scale;
+      ctx.fillStyle = h > 0.2 ? "#e0f2fe" : n > 0.2 ? "#7dd3fc" : "#475569";
+      ctx.beginPath();
+      ctx.arc(ax, ay, coreR, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (h > 0.2) {
+        ctx.fillStyle = `rgba(56, 189, 248, ${(0.9 * h).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(ax, ay, coreR * 0.45, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Floating "TETHER READY" cue when highlighted
+      if (h > 0.12) {
+        const tagY = ay - (34 + h * 4) * scale;
+        const text = "TETHER READY";
+        ctx.font = "700 10px \"Cascadia Code\", Consolas, ui-monospace, monospace";
+        const tw = ctx.measureText(text).width;
+        const padX = 8;
+        const boxW = tw + padX * 2;
+        const boxH = 19;
+
+        ctx.globalAlpha = h;
+        ctx.fillStyle = "rgba(7, 16, 33, 0.88)";
+        ctx.strokeStyle = "rgba(251, 191, 36, 0.72)";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.roundRect(ax - boxW / 2, tagY - boxH / 2, boxW, boxH, 999);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = "#fef3c7";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(text, ax, tagY + 0.5);
+        ctx.globalAlpha = 1;
+      }
+    }
+
+    ctx.restore();
+  }
+
   function drawLaunchPreview() {
     if (!pointer.active || !player.launchReady) return;
 
@@ -1145,8 +1413,11 @@
 
     if (mode === "playing") {
       updatePlayer(dt);
+      updateAnchors(dt);
+      syncPlayerHUD();
       updateEffects(dt);
       drawLaunchPreview();
+      drawAnchors(time);
       drawPlatforms(time);
       drawEffects();
       drawAstronaut(time);

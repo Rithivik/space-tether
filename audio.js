@@ -192,6 +192,10 @@
       this._playTone({ freqStart: 280, freqEnd: 560, duration: 0.14, type: "sine", volume: 0.1 });
       this._playTone({ freqStart: 420, freqEnd: 680, duration: 0.16, type: "sine", volume: 0.08, delay: 0.06 });
     }
+
+    playAnchorLock() {
+      this._playTone({ freqStart: 620, freqEnd: 880, duration: 0.075, type: "sine", volume: 0.055 });
+    }
   }
 
   global.SoundManager = SoundManager;

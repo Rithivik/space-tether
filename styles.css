@@ -573,6 +573,11 @@ body {
   box-shadow: 0 0 10px var(--accent-amber);
 }
 
+.status-dot.is-anchor {
+  background: #e0f2fe;
+  box-shadow: 0 0 12px var(--accent-cyan-bright), 0 0 20px var(--accent-cyan);
+}
+
 .game-hint {
   display: inline-flex;
   flex-wrap: wrap;
