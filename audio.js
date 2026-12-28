@@ -196,6 +196,16 @@
     playAnchorLock() {
       this._playTone({ freqStart: 620, freqEnd: 880, duration: 0.075, type: "sine", volume: 0.055 });
     }
+
+    playReelTick(reelingIn) {
+      this._playTone({
+        freqStart: reelingIn ? 360 : 280,
+        freqEnd: reelingIn ? 430 : 220,
+        duration: 0.045,
+        type: "triangle",
+        volume: 0.032,
+      });
+    }
   }
 
   global.SoundManager = SoundManager;

@@ -51,6 +51,8 @@
   const keys = {
     left: false,
     right: false,
+    up: false,
+    down: false,
     jumpHeld: false,
   };
 
@@ -80,9 +82,33 @@
   let attachedAnchor = null;
   let tetherLength = 0;
   let tetherTension = 0;
+  let reelVelocity = 0;
+  let reelWheelTarget = 0;
+  let reelSoundTimer = 0;
   let lastLockedAnchorId = null;
   let anchorLockCooldown = 0;
   let checkpointId = "start";
+
+  function getTetherBounds() {
+    return {
+      min: Math.round(52 * scale),
+      max: Math.round(240 * scale),
+    };
+  }
+
+  function clampSpeed(maxSpeed, softRatio = 0.84) {
+    const spd = Math.hypot(player.vx, player.vy);
+    if (spd <= 0.001) return;
+    const softCap = maxSpeed * softRatio;
+    if (spd > softCap) {
+      const excess = spd - softCap;
+      const damped = softCap + excess * 0.88;
+      const clamped = Math.min(maxSpeed, damped);
+      const k = clamped / spd;
+      player.vx *= k;
+      player.vy *= k;
+    }
+  }
 
   // Small astronaut player state (x, y represent bottom-center of boots)
   const player = {
@@ -146,7 +172,8 @@
     if (attachedId) {
       attachedAnchor = anchors.find((a) => a.id === attachedId) || null;
       if (attachedAnchor) {
-        tetherLength = Math.max(64 * scale, Math.min(attachedAnchor.range, tetherLength));
+        const bounds = getTetherBounds();
+        tetherLength = Math.max(bounds.min, Math.min(bounds.max, tetherLength));
       }
     }
   }
@@ -191,6 +218,8 @@
     attachedAnchor = null;
     tetherLength = 0;
     tetherTension = 0;
+    reelVelocity = 0;
+    reelWheelTarget = 0;
     particles = [];
     rings = [];
     placePlayerOnPlatform(findPlatform("start"), playSound);
@@ -299,7 +328,15 @@
 
   function syncPlayerHUD() {
     if (attachedAnchor) {
-      hudStatusLabel.textContent = `Tethered (${attachedAnchor.label})`;
+      const bounds = getTetherBounds();
+      const lengthPct = Math.round(((tetherLength - bounds.min) / Math.max(1, bounds.max - bounds.min)) * 100);
+      if (reelVelocity < -18 * scale) {
+        hudStatusLabel.textContent = `Reeling In · ${lengthPct}%`;
+      } else if (reelVelocity > 18 * scale) {
+        hudStatusLabel.textContent = `Reeling Out · ${lengthPct}%`;
+      } else {
+        hudStatusLabel.textContent = `Tethered (${attachedAnchor.label}) · ${lengthPct}%`;
+      }
       statusDot.classList.remove("is-recharging", "is-anchor");
       statusDot.classList.add("is-tethered");
     } else if (nearestAnchor) {
@@ -316,8 +353,16 @@
     }
 
     if (attachedAnchor) {
-      playerStateLabel.textContent = "Tethered";
-      playerStateLabel.style.color = "#34d399";
+      if (reelVelocity < -18 * scale) {
+        playerStateLabel.textContent = "Reeling In";
+        playerStateLabel.style.color = "#38bdf8";
+      } else if (reelVelocity > 18 * scale) {
+        playerStateLabel.textContent = "Reeling Out";
+        playerStateLabel.style.color = "#fbbf24";
+      } else {
+        playerStateLabel.textContent = "Tethered";
+        playerStateLabel.style.color = "#34d399";
+      }
     } else if (player.grounded) {
       const plat = findPlatform(player.currentPlatformId);
       playerStateLabel.textContent = plat ? `Safe: ${plat.label}` : "On Platform";
@@ -359,6 +404,8 @@
     instructionsModal.hidden = true;
     keys.left = false;
     keys.right = false;
+    keys.up = false;
+    keys.down = false;
     keys.jumpHeld = false;
     buildPlatforms();
     buildAnchors();
@@ -367,6 +414,8 @@
     attachedAnchor = null;
     tetherLength = 0;
     tetherTension = 0;
+    reelVelocity = 0;
+    reelWheelTarget = 0;
     resetToStart(false);
 
     titleScreen.classList.remove("is-active");
@@ -388,8 +437,12 @@
     attachedAnchor = null;
     tetherLength = 0;
     tetherTension = 0;
+    reelVelocity = 0;
+    reelWheelTarget = 0;
     keys.left = false;
     keys.right = false;
+    keys.up = false;
+    keys.down = false;
     keys.jumpHeld = false;
 
     gameScreen.classList.remove("is-active");
@@ -425,11 +478,15 @@
   function attachTether(anchor) {
     if (!anchor) return;
     attachedAnchor = anchor;
+    const bounds = getTetherBounds();
     const dx = player.x - anchor.x;
     const dy = player.y - player.h * 0.52 - anchor.y;
     const dist = Math.hypot(dx, dy);
-    tetherLength = Math.max(66 * scale, Math.min(anchor.range, dist));
+    tetherLength = Math.max(bounds.min, Math.min(bounds.max, Math.max(66 * scale, dist)));
     tetherTension = 0.25;
+    reelVelocity = 0;
+    reelWheelTarget = 0;
+    reelSoundTimer = 0;
 
     spawnBurstParticles(anchor.x, anchor.y, dx || 0, dy || 1, 10, "56, 189, 248", 35, 110);
     spawnBurstParticles(player.x - player.facing * 6 * scale, player.y - player.h * 0.56 * scale, -dx || 0, -dy || -1, 6, "251, 191, 36", 25, 80);
@@ -452,6 +509,11 @@
     attachedAnchor = null;
     tetherLength = 0;
     tetherTension = 0;
+    reelVelocity = 0;
+    reelWheelTarget = 0;
+
+    // Prevent runaway slingshot release speed on detach
+    clampSpeed(490 * scale, 0.88);
 
     spawnBurstParticles(a.x, a.y, player.x - a.x, player.y - a.y, 7, "148, 163, 184", 25, 80);
     rings.push({
@@ -608,6 +670,18 @@
     }
   });
 
+  window.addEventListener(
+    "wheel",
+    (event) => {
+      if (mode !== "playing" || !attachedAnchor) return;
+      event.preventDefault();
+      // Wheel up (negative deltaY) reels IN; wheel down reels OUT
+      const step = Math.sign(event.deltaY) * 26 * scale;
+      reelWheelTarget = Math.max(-72 * scale, Math.min(72 * scale, reelWheelTarget + step));
+    },
+    { passive: false }
+  );
+
   window.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
       if (!instructionsModal.hidden) {
@@ -626,12 +700,22 @@
     } else if (event.key === "ArrowRight" || event.key === "d" || event.key === "D") {
       keys.right = true;
       event.preventDefault();
-    } else if (
-      event.code === "Space" ||
-      event.key === "ArrowUp" ||
-      event.key === "w" ||
-      event.key === "W"
-    ) {
+    } else if (event.key === "ArrowUp" || event.key === "w" || event.key === "W") {
+      if (event.target instanceof HTMLButtonElement) return;
+      event.preventDefault();
+      keys.up = true;
+      // When tethered, W/Up reels in smoothly; when free, it jumps
+      if (!attachedAnchor) {
+        if (!event.repeat) {
+          player.jumpBufferTimer = 0.13;
+        }
+        keys.jumpHeld = true;
+      }
+    } else if (event.key === "ArrowDown" || event.key === "s" || event.key === "S") {
+      if (event.target instanceof HTMLButtonElement) return;
+      event.preventDefault();
+      keys.down = true;
+    } else if (event.code === "Space") {
       if (event.target instanceof HTMLButtonElement) return;
       event.preventDefault();
       if (!event.repeat) {
@@ -656,12 +740,15 @@
       keys.left = false;
     } else if (event.key === "ArrowRight" || event.key === "d" || event.key === "D") {
       keys.right = false;
-    } else if (
-      event.code === "Space" ||
-      event.key === "ArrowUp" ||
-      event.key === "w" ||
-      event.key === "W"
-    ) {
+    } else if (event.key === "ArrowUp" || event.key === "w" || event.key === "W") {
+      keys.up = false;
+      keys.jumpHeld = false;
+      if (mode === "playing" && !attachedAnchor && player.vy < -150 * scale && player.launchAnimTimer <= 0) {
+        player.vy *= 0.56;
+      }
+    } else if (event.key === "ArrowDown" || event.key === "s" || event.key === "S") {
+      keys.down = false;
+    } else if (event.code === "Space") {
       keys.jumpHeld = false;
       // Variable jump height: release early while rising to trim arc cleanly
       if (mode === "playing" && player.vy < -150 * scale && player.launchAnimTimer <= 0) {
@@ -673,6 +760,8 @@
   window.addEventListener("blur", () => {
     keys.left = false;
     keys.right = false;
+    keys.up = false;
+    keys.down = false;
     keys.jumpHeld = false;
   });
 
@@ -739,28 +828,76 @@
 
     const prevY = player.y;
     const prevGrounded = player.grounded;
+    const bodyOffsetY = player.h * 0.52;
 
-    player.vy = Math.min(820 * scale, player.vy + gravity * dt);
+    player.vy = Math.min(620 * scale, player.vy + gravity * dt);
 
-    // Extra tangential swing thrust when tethered and airborne
-    if (attachedAnchor && !player.grounded && moveInput !== 0) {
-      const rx = player.x - attachedAnchor.x;
-      const ry = player.y - player.h * 0.52 - attachedAnchor.y;
-      const rdist = Math.hypot(rx, ry) || 1;
-      const tx = -ry / rdist;
-      const ty = rx / rdist;
-      // Orient tangent to match left/right input cleanly along bottom arc
-      const swingDir = tx >= 0 ? moveInput : -moveInput;
-      player.vx += tx * swingDir * 240 * scale * dt;
-      player.vy += ty * swingDir * 240 * scale * dt;
+    // Smooth cable reeling & controlled pendulum swing when tethered
+    if (attachedAnchor) {
+      const bounds = getTetherBounds();
+      const maxReelSpeed = 165 * scale;
+      const keyReelDir = (keys.down ? 1 : 0) - (keys.up ? 1 : 0);
+
+      let targetReelVel = keyReelDir * maxReelSpeed;
+      if (Math.abs(reelWheelTarget) > 0.5) {
+        const wheelStep = Math.sign(reelWheelTarget) * Math.min(Math.abs(reelWheelTarget), 240 * scale * dt);
+        reelWheelTarget -= wheelStep;
+        if (dt > 0.0001) {
+          targetReelVel += Math.max(-maxReelSpeed, Math.min(maxReelSpeed, wheelStep / dt * 0.55));
+        }
+      }
+      targetReelVel = Math.max(-maxReelSpeed, Math.min(maxReelSpeed, targetReelVel));
+
+      // Smoothly ease reel speed in/out to avoid jerky pulls
+      reelVelocity += (targetReelVel - reelVelocity) * Math.min(1, dt * 11);
+      if (Math.abs(reelVelocity) < 2 && keyReelDir === 0 && Math.abs(reelWheelTarget) < 0.5) {
+        reelVelocity = 0;
+      }
+
+      const prevLength = tetherLength;
+      tetherLength = Math.max(bounds.min, Math.min(bounds.max, tetherLength + reelVelocity * dt));
+
+      // Zero reelVelocity cleanly when hitting cable min/max stop
+      if (tetherLength === bounds.min && reelVelocity < 0) reelVelocity = 0;
+      if (tetherLength === bounds.max && reelVelocity > 0) reelVelocity = 0;
+
+      // Subtle throttled winch audio tick while actually changing cable length
+      reelSoundTimer = Math.max(0, reelSoundTimer - dt);
+      if (Math.abs(tetherLength - prevLength) > 0.45 && reelSoundTimer <= 0) {
+        sound.playReelTick(tetherLength < prevLength);
+        reelSoundTimer = 0.16;
+      }
+
+      // Extra tangential swing thrust scaled down near anchor to avoid dizzy spin-up
+      if (!player.grounded && moveInput !== 0) {
+        const rx = player.x - attachedAnchor.x;
+        const ry = player.y - bodyOffsetY - attachedAnchor.y;
+        const rdist = Math.hypot(rx, ry) || 1;
+        const radiusFactor = Math.max(0.45, Math.min(1, rdist / (110 * scale)));
+        const tx = -ry / rdist;
+        const ty = rx / rdist;
+        const swingDir = tx >= 0 ? moveInput : -moveInput;
+        const thrust = 225 * scale * radiusFactor * dt;
+        player.vx += tx * swingDir * thrust;
+        player.vy += ty * swingDir * thrust;
+      }
+    } else {
+      reelVelocity = 0;
+      reelWheelTarget = 0;
+    }
+
+    // Soft speed damping & hard ceiling prevent uncontrollable speeds
+    if (attachedAnchor) {
+      clampSpeed(465 * scale, 0.84);
+    } else {
+      clampSpeed(610 * scale, 0.9);
     }
 
     player.x += player.vx * dt;
     player.y += player.vy * dt;
 
-    // Enforce taut tether cable constraint (pendulum swing)
+    // Enforce taut tether cable constraint (pendulum swing + smooth reeling)
     if (attachedAnchor) {
-      const bodyOffsetY = player.h * 0.52;
       const dx = player.x - attachedAnchor.x;
       const dy = player.y - bodyOffsetY - attachedAnchor.y;
       const dist = Math.hypot(dx, dy) || 1;
@@ -772,20 +909,52 @@
         player.y = attachedAnchor.y + ny * tetherLength + bodyOffsetY;
 
         const radialVel = player.vx * nx + player.vy * ny;
+        // Clamp outward radial velocity cleanly; cap inward reel pull speed
         if (radialVel > 0) {
           player.vx -= radialVel * nx;
           player.vy -= radialVel * ny;
-          const load = Math.min(1, radialVel / (280 * scale));
+          const load = Math.min(1, radialVel / (260 * scale));
           tetherTension += (Math.max(0.35, load) - tetherTension) * Math.min(1, dt * 14);
         } else {
-          tetherTension += (0.28 - tetherTension) * Math.min(1, dt * 8);
+          const maxInward = 200 * scale;
+          if (radialVel < -maxInward) {
+            const excess = radialVel + maxInward;
+            player.vx -= excess * nx;
+            player.vy -= excess * ny;
+          }
+          tetherTension += ((reelVelocity < -10 ? 0.52 : 0.28) - tetherTension) * Math.min(1, dt * 8);
         }
-        // Subtle swing damping keeps pendulum motion smooth and controllable
-        player.vx *= Math.pow(0.996, dt * 60);
-        player.vy *= Math.pow(0.996, dt * 60);
+
+        // Smooth pull assist while actively reeling in against gravity
+        if (reelVelocity < -10 * scale) {
+          const desiredInward = Math.max(-200 * scale, reelVelocity * 0.92);
+          const curRadial = player.vx * nx + player.vy * ny;
+          if (curRadial > desiredInward) {
+            const delta = (desiredInward - curRadial) * Math.min(1, dt * 9);
+            player.vx += nx * delta;
+            player.vy += ny * delta;
+          }
+        }
+
+        // Smooth pendulum damping keeps swing steady and controlled
+        player.vx *= Math.pow(0.992, dt * 60);
+        player.vy *= Math.pow(0.992, dt * 60);
+      } else if (reelVelocity < -10 * scale && dist > tetherLength * 0.92) {
+        const nx = dx / dist;
+        const ny = dy / dist;
+        const curRadial = player.vx * nx + player.vy * ny;
+        if (curRadial > reelVelocity * 0.6) {
+          const delta = (reelVelocity * 0.6 - curRadial) * Math.min(1, dt * 6);
+          player.vx += nx * delta;
+          player.vy += ny * delta;
+        }
+        tetherTension += (0.25 - tetherTension) * Math.min(1, dt * 8);
       } else {
         tetherTension += (0 - tetherTension) * Math.min(1, dt * 10);
       }
+
+      // Final post-constraint safety clamp so swing + reel never spikes velocity
+      clampSpeed(465 * scale, 0.88);
     } else {
       tetherTension = 0;
     }
@@ -1317,7 +1486,12 @@
       if (h > 0.12) {
         const isAttached = a.attachGlow > 0.4;
         const tagY = ay - (34 + h * 4) * scale;
-        const text = isAttached ? "[E] DETACH" : "[E] ATTACH";
+        let text = "[E] ATTACH";
+        if (isAttached) {
+          if (reelVelocity < -18 * scale) text = "REELING IN · [E] DETACH";
+          else if (reelVelocity > 18 * scale) text = "REELING OUT · [E] DETACH";
+          else text = "[W/S] REEL · [E] DETACH";
+        }
         ctx.font = "700 10px \"Cascadia Code\", Consolas, ui-monospace, monospace";
         const tw = ctx.measureText(text).width;
         const padX = 8;
@@ -1390,17 +1564,26 @@
     ctx.quadraticCurveTo(ctrlX, ctrlY, bx, by);
     ctx.stroke();
 
-    // Subtle moving energy pulse beads along the cable
+    // Moving energy pulse beads reverse direction and speed up while reeling
     const beadCount = 3;
+    const isReelingIn = reelVelocity < -18 * scale;
+    const isReelingOut = reelVelocity > 18 * scale;
+    const beadSpeed = isReelingIn ? -1.45 : isReelingOut ? 1.45 : 0.72;
+    const beadColor = isReelingIn
+      ? "rgba(125, 211, 252, 0.95)"
+      : isReelingOut
+        ? "rgba(253, 224, 71, 0.95)"
+        : "rgba(255, 255, 255, 0.85)";
     for (let i = 0; i < beadCount; i++) {
-      const t = (time * 0.72 + i / beadCount) % 1;
+      let t = (time * beadSpeed + i / beadCount) % 1;
+      if (t < 0) t += 1;
       const inv = 1 - t;
       const px = inv * inv * ax + 2 * inv * t * ctrlX + t * t * bx;
       const py = inv * inv * ay + 2 * inv * t * ctrlY + t * t * by;
 
-      ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
+      ctx.fillStyle = beadColor;
       ctx.beginPath();
-      ctx.arc(px, py, 2, 0, Math.PI * 2);
+      ctx.arc(px, py, isReelingIn || isReelingOut ? 2.4 : 2, 0, Math.PI * 2);
       ctx.fill();
     }
 
