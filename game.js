@@ -42,9 +42,10 @@
   let shootingStars = [];
   let nextShootingStarTime = 2.8;
 
-  // Visual particles (thruster puffs, landing dust, respawn ring)
+  // Visual particles (thruster puffs, landing dust, respawn ring, swing trail)
   let particles = [];
   let rings = [];
+  let swingTrail = [];
 
   // Pointer & keyboard input
   const pointer = { x: 0, y: 0, normX: 0, normY: 0, active: false };
@@ -85,6 +86,10 @@
   let reelVelocity = 0;
   let reelWheelTarget = 0;
   let reelSoundTimer = 0;
+  let swingMomentum = 0;
+  let releaseFlashTimer = 0;
+  let whooshCooldown = 0;
+  let prevVyForWhoosh = 0;
   let lastLockedAnchorId = null;
   let anchorLockCooldown = 0;
   let checkpointId = "start";
@@ -220,8 +225,11 @@
     tetherTension = 0;
     reelVelocity = 0;
     reelWheelTarget = 0;
+    swingMomentum = 0;
+    releaseFlashTimer = 0;
     particles = [];
     rings = [];
+    swingTrail = [];
     placePlayerOnPlatform(findPlatform("start"), playSound);
   }
 
@@ -330,10 +338,13 @@
     if (attachedAnchor) {
       const bounds = getTetherBounds();
       const lengthPct = Math.round(((tetherLength - bounds.min) / Math.max(1, bounds.max - bounds.min)) * 100);
+      const momPct = Math.round(swingMomentum * 100);
       if (reelVelocity < -18 * scale) {
         hudStatusLabel.textContent = `Reeling In · ${lengthPct}%`;
       } else if (reelVelocity > 18 * scale) {
         hudStatusLabel.textContent = `Reeling Out · ${lengthPct}%`;
+      } else if (!player.grounded && momPct >= 35) {
+        hudStatusLabel.textContent = `Swing · ${momPct}%`;
       } else {
         hudStatusLabel.textContent = `Tethered (${attachedAnchor.label}) · ${lengthPct}%`;
       }
@@ -359,10 +370,16 @@
       } else if (reelVelocity > 18 * scale) {
         playerStateLabel.textContent = "Reeling Out";
         playerStateLabel.style.color = "#fbbf24";
+      } else if (!player.grounded && swingMomentum >= 0.48 && player.vy < 40 * scale) {
+        playerStateLabel.textContent = "Release Window!";
+        playerStateLabel.style.color = "#fbbf24";
       } else {
-        playerStateLabel.textContent = "Tethered";
+        playerStateLabel.textContent = "Swinging";
         playerStateLabel.style.color = "#34d399";
       }
+    } else if (releaseFlashTimer > 0) {
+      playerStateLabel.textContent = "Swing Release!";
+      playerStateLabel.style.color = "#fbbf24";
     } else if (player.grounded) {
       const plat = findPlatform(player.currentPlatformId);
       playerStateLabel.textContent = plat ? `Safe: ${plat.label}` : "On Platform";
@@ -416,6 +433,9 @@
     tetherTension = 0;
     reelVelocity = 0;
     reelWheelTarget = 0;
+    swingMomentum = 0;
+    releaseFlashTimer = 0;
+    swingTrail = [];
     resetToStart(false);
 
     titleScreen.classList.remove("is-active");
@@ -439,6 +459,9 @@
     tetherTension = 0;
     reelVelocity = 0;
     reelWheelTarget = 0;
+    swingMomentum = 0;
+    releaseFlashTimer = 0;
+    swingTrail = [];
     keys.left = false;
     keys.right = false;
     keys.up = false;
@@ -503,17 +526,48 @@
     syncPlayerHUD();
   }
 
-  function detachTether(playAudio = true) {
+  function detachTether(playAudio = true, allowReleaseBoost = true) {
     if (!attachedAnchor) return;
     const a = attachedAnchor;
+    const wasAirborne = !player.grounded;
+    const releaseSpeed = Math.hypot(player.vx, player.vy);
+    const strongSweetSpot =
+      allowReleaseBoost &&
+      wasAirborne &&
+      releaseSpeed > 200 * scale &&
+      player.vy < 90 * scale;
+
     attachedAnchor = null;
     tetherLength = 0;
     tetherTension = 0;
     reelVelocity = 0;
     reelWheelTarget = 0;
+    swingMomentum = 0;
+
+    // Give a clean upward lift boost when timing a release during an upswing
+    if (strongSweetSpot) {
+      const lift = (52 + Math.min(34, (releaseSpeed / scale - 200) * 0.14)) * scale;
+      player.vy = Math.min(player.vy - lift, -210 * scale);
+      // Slight forward momentum carry so gaps feel crisp and rewarding
+      if (Math.abs(player.vx) > 60 * scale) {
+        player.vx *= 1.08;
+      }
+      releaseFlashTimer = 0.65;
+      player.squashX = 0.84;
+      player.squashY = 1.18;
+      spawnBurstParticles(player.x, player.y - player.h * 0.45, -player.vx * 0.01, 0.5, 10, "251, 191, 36", 45, 125);
+      rings.push({
+        x: player.x,
+        y: player.y - player.h * 0.5,
+        radius: 6,
+        maxRadius: 36,
+        alpha: 0.78,
+        color: "251, 191, 36",
+      });
+    }
 
     // Prevent runaway slingshot release speed on detach
-    clampSpeed(490 * scale, 0.88);
+    clampSpeed(530 * scale, 0.88);
 
     spawnBurstParticles(a.x, a.y, player.x - a.x, player.y - a.y, 7, "148, 163, 184", 25, 80);
     rings.push({
@@ -522,11 +576,11 @@
       radius: 10,
       maxRadius: 34,
       alpha: 0.65,
-      color: "125, 211, 252",
+      color: strongSweetSpot ? "251, 191, 36" : "125, 211, 252",
     });
 
     if (playAudio) {
-      sound.playTether(false);
+      sound.playSwingRelease(strongSweetSpot);
     }
     syncPlayerHUD();
   }
@@ -543,7 +597,7 @@
   function triggerLaunch(targetX = null, targetY = null) {
     if (mode !== "playing" || !player.launchReady) return;
     if (attachedAnchor) {
-      detachTether(false);
+      detachTether(false, false);
     }
 
     let dirX = 0;
@@ -719,7 +773,11 @@
       if (event.target instanceof HTMLButtonElement) return;
       event.preventDefault();
       if (!event.repeat) {
-        player.jumpBufferTimer = 0.13;
+        if (attachedAnchor && !player.grounded) {
+          detachTether(true, true);
+        } else {
+          player.jumpBufferTimer = 0.13;
+        }
       }
       keys.jumpHeld = true;
     } else if (event.key === "Shift") {
@@ -843,7 +901,7 @@
         const wheelStep = Math.sign(reelWheelTarget) * Math.min(Math.abs(reelWheelTarget), 240 * scale * dt);
         reelWheelTarget -= wheelStep;
         if (dt > 0.0001) {
-          targetReelVel += Math.max(-maxReelSpeed, Math.min(maxReelSpeed, wheelStep / dt * 0.55));
+          targetReelVel += Math.max(-maxReelSpeed, Math.min(maxReelSpeed, (wheelStep / dt) * 0.55));
         }
       }
       targetReelVel = Math.max(-maxReelSpeed, Math.min(maxReelSpeed, targetReelVel));
@@ -868,16 +926,19 @@
         reelSoundTimer = 0.16;
       }
 
-      // Extra tangential swing thrust scaled down near anchor to avoid dizzy spin-up
+      // Tangential swing pump (strongest near bottom arc so swings build smoothly)
       if (!player.grounded && moveInput !== 0) {
         const rx = player.x - attachedAnchor.x;
         const ry = player.y - bodyOffsetY - attachedAnchor.y;
         const rdist = Math.hypot(rx, ry) || 1;
-        const radiusFactor = Math.max(0.45, Math.min(1, rdist / (110 * scale)));
+        const radiusFactor = Math.max(0.45, Math.min(1, rdist / (105 * scale)));
         const tx = -ry / rdist;
         const ty = rx / rdist;
         const swingDir = tx >= 0 ? moveInput : -moveInput;
-        const thrust = 225 * scale * radiusFactor * dt;
+        // Bottom-arc sweet spot multiplier rewards rhythmic pumping
+        const arcAlignment = Math.abs(tx);
+        const pumpMultiplier = 0.72 + arcAlignment * 0.55;
+        const thrust = 310 * scale * radiusFactor * pumpMultiplier * dt;
         player.vx += tx * swingDir * thrust;
         player.vy += ty * swingDir * thrust;
       }
@@ -888,7 +949,7 @@
 
     // Soft speed damping & hard ceiling prevent uncontrollable speeds
     if (attachedAnchor) {
-      clampSpeed(465 * scale, 0.84);
+      clampSpeed(520 * scale, 0.86);
     } else {
       clampSpeed(610 * scale, 0.9);
     }
@@ -913,7 +974,7 @@
         if (radialVel > 0) {
           player.vx -= radialVel * nx;
           player.vy -= radialVel * ny;
-          const load = Math.min(1, radialVel / (260 * scale));
+          const load = Math.min(1, radialVel / (250 * scale));
           tetherTension += (Math.max(0.35, load) - tetherTension) * Math.min(1, dt * 14);
         } else {
           const maxInward = 200 * scale;
@@ -936,9 +997,9 @@
           }
         }
 
-        // Smooth pendulum damping keeps swing steady and controlled
-        player.vx *= Math.pow(0.992, dt * 60);
-        player.vy *= Math.pow(0.992, dt * 60);
+        // Light pendulum damping preserves satisfying momentum through each swing arc
+        player.vx *= Math.pow(0.9965, dt * 60);
+        player.vy *= Math.pow(0.9965, dt * 60);
       } else if (reelVelocity < -10 * scale && dist > tetherLength * 0.92) {
         const nx = dx / dist;
         const ny = dy / dist;
@@ -954,9 +1015,40 @@
       }
 
       // Final post-constraint safety clamp so swing + reel never spikes velocity
-      clampSpeed(465 * scale, 0.88);
+      clampSpeed(520 * scale, 0.88);
     } else {
       tetherTension = 0;
+    }
+
+    // Track swing momentum & trigger subtle whoosh passing bottom arc at speed
+    whooshCooldown = Math.max(0, whooshCooldown - dt);
+    releaseFlashTimer = Math.max(0, releaseFlashTimer - dt);
+    const curSpeed = Math.hypot(player.vx, player.vy);
+    if (attachedAnchor && !player.grounded) {
+      const targetMom = Math.max(0, Math.min(1, (curSpeed - 105 * scale) / (300 * scale)));
+      swingMomentum += (targetMom - swingMomentum) * Math.min(1, dt * 9);
+
+      if (prevVyForWhoosh > 25 * scale && player.vy <= 25 * scale && curSpeed > 250 * scale && whooshCooldown <= 0) {
+        sound.playSwingWhoosh();
+        whooshCooldown = 0.65;
+      }
+    } else {
+      swingMomentum *= Math.max(0, 1 - dt * 6);
+    }
+    prevVyForWhoosh = player.vy;
+
+    // Record sleek motion trail while swinging fast or flying after a momentum release
+    if (!player.grounded && curSpeed > 185 * scale) {
+      swingTrail.push({
+        x: player.x,
+        y: player.y - bodyOffsetY,
+        life: 0,
+        maxLife: attachedAnchor ? 0.28 : 0.34,
+        hot: Boolean(releaseFlashTimer > 0 || (attachedAnchor && swingMomentum > 0.5 && player.vy < 45 * scale)),
+      });
+      if (swingTrail.length > 26) {
+        swingTrail.shift();
+      }
     }
 
     // Gentle side boundaries so the astronaut stays visible in the orbital arena
@@ -1092,6 +1184,13 @@
       r.alpha -= dt * 2.1;
       if (r.alpha <= 0.02) {
         rings.splice(i, 1);
+      }
+    }
+
+    for (let i = swingTrail.length - 1; i >= 0; i--) {
+      swingTrail[i].life += dt;
+      if (swingTrail[i].life >= swingTrail[i].maxLife) {
+        swingTrail.splice(i, 1);
       }
     }
   }
@@ -1432,6 +1531,22 @@
         ctx.beginPath();
         ctx.arc(ax, ay, 15.5 * scale, 0, Math.PI * 2);
         ctx.stroke();
+
+        // Swing momentum arc gauge below the attached anchor
+        if (a.attachGlow > 0.5 && swingMomentum > 0.06) {
+          const gaugeR = 28 * scale;
+          const span = Math.PI * 0.72 * swingMomentum;
+          const start = Math.PI / 2 - span / 2;
+          const end = Math.PI / 2 + span / 2;
+          ctx.strokeStyle = swingMomentum > 0.5 && player.vy < 60 * scale
+            ? "rgba(251, 191, 36, 0.92)"
+            : "rgba(56, 189, 248, 0.78)";
+          ctx.lineWidth = 2.6;
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.arc(ax, ay, gaugeR, start, end);
+          ctx.stroke();
+        }
       }
 
       // Anchor outer octagonal housing
@@ -1490,6 +1605,7 @@
         if (isAttached) {
           if (reelVelocity < -18 * scale) text = "REELING IN · [E] DETACH";
           else if (reelVelocity > 18 * scale) text = "REELING OUT · [E] DETACH";
+          else if (!player.grounded && swingMomentum >= 0.48 && player.vy < 60 * scale) text = "[E / SPACE] RELEASE";
           else text = "[W/S] REEL · [E] DETACH";
         }
         ctx.font = "700 10px \"Cascadia Code\", Consolas, ui-monospace, monospace";
@@ -1605,6 +1721,63 @@
     ctx.restore();
   }
 
+  function drawSwingTrail() {
+    if (swingTrail.length < 2) return;
+    ctx.save();
+    ctx.lineCap = "round";
+    for (let i = 1; i < swingTrail.length; i++) {
+      const p0 = swingTrail[i - 1];
+      const p1 = swingTrail[i];
+      if (Math.hypot(p1.x - p0.x, p1.y - p0.y) > 95 * scale) continue;
+      const a = Math.max(0, 1 - p1.life / p1.maxLife) * 0.55;
+      ctx.strokeStyle = p1.hot
+        ? `rgba(251, 191, 36, ${a.toFixed(3)})`
+        : `rgba(56, 189, 248, ${(a * 0.85).toFixed(3)})`;
+      ctx.lineWidth = (1.5 + (i / swingTrail.length) * 3.2) * scale;
+      ctx.beginPath();
+      ctx.moveTo(p0.x, p0.y);
+      ctx.lineTo(p1.x, p1.y);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawReleaseTrajectory() {
+    if (!attachedAnchor || player.grounded) return;
+    const speed = Math.hypot(player.vx, player.vy);
+    if (speed < 175 * scale) return;
+
+    const gravity = 780 * scale;
+    const strongSweetSpot = speed > 200 * scale && player.vy < 90 * scale;
+    let simVx = player.vx;
+    let simVy = player.vy;
+    if (strongSweetSpot) {
+      const lift = (52 + Math.min(34, (speed / scale - 200) * 0.14)) * scale;
+      simVy = Math.min(simVy - lift, -210 * scale);
+      if (Math.abs(simVx) > 60 * scale) simVx *= 1.08;
+    }
+
+    const startX = player.x;
+    const startY = player.y - player.h * 0.52;
+
+    ctx.save();
+    for (let step = 1; step <= 7; step++) {
+      const t = step * 0.085;
+      const px = startX + simVx * t;
+      const py = startY + simVy * t + 0.5 * gravity * t * t;
+      const alpha = (1 - step / 8) * (strongSweetSpot ? 0.82 : 0.45);
+      const r = (3.4 - step * 0.28) * scale;
+
+      ctx.fillStyle = strongSweetSpot
+        ? `rgba(251, 191, 36, ${alpha.toFixed(3)})`
+        : `rgba(125, 211, 252, ${alpha.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(px, py, Math.max(1.2, r), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   function drawLaunchPreview() {
     if (attachedAnchor || !pointer.active || !player.launchReady) return;
 
@@ -1678,8 +1851,16 @@
 
     ctx.translate(player.x, player.y);
 
-    // Subtle velocity tilt + facing direction + squash/stretch
-    const tilt = Math.max(-0.22, Math.min(0.22, player.vx * 0.00055));
+    // Subtle tilt follows swing cable angle when tethered & airborne, else velocity
+    let tilt = Math.max(-0.22, Math.min(0.22, player.vx * 0.00055));
+    if (attachedAnchor && !player.grounded) {
+      const dx = player.x - attachedAnchor.x;
+      const dy = player.y - player.h * 0.52 - attachedAnchor.y;
+      if (dy > 12) {
+        const cableTilt = Math.atan2(-dx, dy) * 0.55;
+        tilt = Math.max(-0.52, Math.min(0.52, cableTilt));
+      }
+    }
     ctx.rotate(tilt);
     ctx.scale(player.facing * player.squashX * scale, player.squashY * scale);
 
@@ -1827,8 +2008,10 @@
       syncPlayerHUD();
       updateEffects(dt);
       drawLaunchPreview();
+      drawReleaseTrajectory();
       drawAnchors(time);
       drawPlatforms(time);
+      drawSwingTrail();
       drawTetherCable(time);
       drawEffects();
       drawAstronaut(time);

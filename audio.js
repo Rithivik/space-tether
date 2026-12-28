@@ -206,6 +206,19 @@
         volume: 0.032,
       });
     }
+
+    playSwingRelease(strong) {
+      if (strong) {
+        this._playTone({ freqStart: 300, freqEnd: 620, duration: 0.14, type: "triangle", volume: 0.12 });
+        this._playTone({ freqStart: 540, freqEnd: 880, duration: 0.16, type: "sine", volume: 0.08, delay: 0.04 });
+      } else {
+        this.playTether(false);
+      }
+    }
+
+    playSwingWhoosh() {
+      this._playTone({ freqStart: 180, freqEnd: 290, duration: 0.13, type: "sine", volume: 0.04 });
+    }
   }
 
   global.SoundManager = SoundManager;
