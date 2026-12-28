@@ -95,6 +95,18 @@
   const transitionProgressFill = document.getElementById("transition-progress-fill");
   const btnTransitionReplay = document.getElementById("btn-transition-replay");
   const btnTransitionNow = document.getElementById("btn-transition-now");
+  const victoryScreen = document.getElementById("victory-screen");
+  const vicL1 = document.getElementById("vic-l1");
+  const vicL2 = document.getElementById("vic-l2");
+  const vicL3 = document.getElementById("vic-l3");
+  const vicL1Status = document.getElementById("vic-l1-status");
+  const vicL2Status = document.getElementById("vic-l2-status");
+  const vicL3Status = document.getElementById("vic-l3-status");
+  const vicRescues = document.getElementById("vic-rescues");
+  const vicScore = document.getElementById("vic-score");
+  const vicTime = document.getElementById("vic-time");
+  const btnVictoryMenu = document.getElementById("btn-victory-menu");
+  const btnVictoryReplay = document.getElementById("btn-victory-replay");
   const playerStateLabel = document.getElementById("player-state-label");
 
   const sound = new window.SoundManager();
@@ -345,6 +357,103 @@
   let transitionAutoTimer = null;
   let transitionTargetLevel = null;
   let transitionFromLevel = null;
+  let victoryDelayTimer = null;
+
+  const campaign = {
+    levelsCompleted: { 1: false, 2: false, 3: false },
+    rescuesByLevel: { 1: 0, 2: 0, 3: 0 },
+    scoreByLevel: { 1: 0, 2: 0, 3: 0 },
+    elapsedTime: 0,
+  };
+  let levelScore = 0;
+
+  function formatDuration(seconds) {
+    const total = Math.max(0, Math.floor(seconds));
+    const mins = Math.floor(total / 60);
+    const secs = total % 60;
+    return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  }
+
+  function getTotalCampaignRescues() {
+    const cur = countCollectedRescues();
+    const saved = {
+      1: campaign.rescuesByLevel[1],
+      2: campaign.rescuesByLevel[2],
+      3: campaign.rescuesByLevel[3],
+    };
+    saved[currentLevel] = Math.max(saved[currentLevel], cur);
+    return saved[1] + saved[2] + saved[3];
+  }
+
+  function getTotalCampaignScore() {
+    const saved = {
+      1: campaign.scoreByLevel[1],
+      2: campaign.scoreByLevel[2],
+      3: campaign.scoreByLevel[3],
+    };
+    saved[currentLevel] = Math.max(saved[currentLevel], levelScore);
+    return saved[1] + saved[2] + saved[3];
+  }
+
+  function resetCampaign() {
+    campaign.levelsCompleted[1] = false;
+    campaign.levelsCompleted[2] = false;
+    campaign.levelsCompleted[3] = false;
+    campaign.rescuesByLevel[1] = 0;
+    campaign.rescuesByLevel[2] = 0;
+    campaign.rescuesByLevel[3] = 0;
+    campaign.scoreByLevel[1] = 0;
+    campaign.scoreByLevel[2] = 0;
+    campaign.scoreByLevel[3] = 0;
+    campaign.elapsedTime = 0;
+    levelScore = 0;
+  }
+
+  function recordLevelClear(lvlNum) {
+    const clearBonus = lvlNum === 1 ? 500 : lvlNum === 2 ? 750 : 1000;
+    const shieldBonus = Math.round(shield * 2);
+    levelScore += clearBonus + shieldBonus;
+    campaign.levelsCompleted[lvlNum] = true;
+    campaign.rescuesByLevel[lvlNum] = Math.max(campaign.rescuesByLevel[lvlNum], countCollectedRescues());
+    campaign.scoreByLevel[lvlNum] = Math.max(campaign.scoreByLevel[lvlNum], levelScore);
+  }
+
+  function updateVictoryRow(liEl, statusEl, done) {
+    liEl.classList.toggle("is-done", done);
+    const checkEl = liEl.querySelector(".victory-level__check");
+    if (checkEl) checkEl.textContent = done ? "✓" : "–";
+    statusEl.textContent = done ? "Completed" : "Not Played";
+  }
+
+  function hideVictoryScreen() {
+    if (victoryDelayTimer) {
+      window.clearTimeout(victoryDelayTimer);
+      victoryDelayTimer = null;
+    }
+    victoryScreen.hidden = true;
+  }
+
+  function showVictoryScreen() {
+    hideVictoryScreen();
+    victoryDelayTimer = window.setTimeout(() => {
+      victoryDelayTimer = null;
+      if (mode !== "playing" || !levelComplete) return;
+
+      levelBanner.hidden = true;
+      updateVictoryRow(vicL1, vicL1Status, campaign.levelsCompleted[1]);
+      updateVictoryRow(vicL2, vicL2Status, campaign.levelsCompleted[2]);
+      updateVictoryRow(vicL3, vicL3Status, campaign.levelsCompleted[3]);
+
+      const totalRescues = getTotalCampaignRescues();
+      const totalScore = getTotalCampaignScore();
+      vicRescues.textContent = `${totalRescues} / 10`;
+      vicScore.textContent = totalScore.toLocaleString("en-US");
+      vicTime.textContent = formatDuration(campaign.elapsedTime);
+
+      victoryScreen.hidden = false;
+      btnVictoryReplay.focus();
+    }, 900);
+  }
 
   function getTetherBounds() {
     return {
@@ -643,6 +752,7 @@
   function markL2Objective(key, toastText, playChime = true) {
     if (l2Objectives[key]) return;
     l2Objectives[key] = true;
+    levelScore += 100;
     floatingTexts.push({
       x: player.x,
       y: player.y - player.h - 24,
@@ -670,6 +780,7 @@
   function markL3Objective(key, toastText, playChime = true) {
     if (l3Objectives[key]) return;
     l3Objectives[key] = true;
+    levelScore += 100;
     floatingTexts.push({
       x: player.x,
       y: player.y - player.h - 24,
@@ -795,7 +906,7 @@
   }
 
   function pauseGame() {
-    if (mode !== "playing" || isPaused) return;
+    if (mode !== "playing" || isPaused || !victoryScreen.hidden) return;
     // Cancel any pending auto-transition so the game doesn't swap levels behind the pause menu
     if (transitionDelayTimer || transitionAutoTimer) {
       cancelLevelTransition();
@@ -982,9 +1093,11 @@
 
   function resetToStart(playSound = false) {
     cancelLevelTransition();
+    hideVictoryScreen();
     isPaused = false;
     btnPause.setAttribute("aria-pressed", "false");
     pauseModal.hidden = true;
+    levelScore = 0;
     checkpointId = "start";
     checkpointOrder = 0;
     cameraX = 0;
@@ -1171,6 +1284,7 @@
   function markObjective(key, toastText) {
     if (objectives[key]) return;
     objectives[key] = true;
+    levelScore += 100;
     floatingTexts.push({
       x: player.x,
       y: player.y - player.h - 24,
@@ -1425,6 +1539,7 @@
     sound.playLaunch();
     mode = "playing";
     instructionsModal.hidden = true;
+    resetCampaign();
     keys.left = false;
     keys.right = false;
     keys.up = false;
@@ -1464,6 +1579,7 @@
     btnPause.setAttribute("aria-pressed", "false");
     pauseModal.hidden = true;
     cancelLevelTransition();
+    hideVictoryScreen();
     hideRespawnNotice();
     attachedAnchor = null;
     tetherLength = 0;
@@ -1741,6 +1857,15 @@
     loadLevel(target, true);
     btnTransitionNow.blur();
   });
+  btnVictoryMenu.addEventListener("click", () => {
+    returnToTitle();
+  });
+  btnVictoryReplay.addEventListener("click", () => {
+    sound.playLaunch();
+    resetCampaign();
+    loadLevel(1, false);
+    btnVictoryReplay.blur();
+  });
   btnSelectL1.addEventListener("click", () => {
     sound.playClick();
     currentLevel = 1;
@@ -1814,6 +1939,8 @@
     btnNextLevel,
     btnTransitionReplay,
     btnTransitionNow,
+    btnVictoryMenu,
+    btnVictoryReplay,
     btnHudSound,
   ].forEach((btn) => {
     btn.addEventListener("mouseenter", () => sound.playHover());
@@ -2307,6 +2434,7 @@
       if (distToBeacon <= 155 * scale) {
         markObjective("docked", "✓ DOCKED AT BEACON");
         levelComplete = true;
+        recordLevelClear(1);
         oxygen = 100;
         levelBannerBadge.textContent = "Mission Complete · 7/7 Objectives";
         levelBannerTitle.textContent = "Level 1: Training Orbit Cleared";
@@ -2370,6 +2498,7 @@
       if (player.grounded && player.currentPlatformId === "shuttle" && allPriorL2ObjectivesDone()) {
         markL2Objective("dockedShuttle", "✓ SHUTTLE REPAIRED", false);
         levelComplete = true;
+        recordLevelClear(2);
         oxygen = 100;
         levelBannerBadge.textContent = "Mission Complete · 7/7 Objectives";
         levelBannerTitle.textContent = "Level 2: Debris Field Cleared";
@@ -2436,6 +2565,7 @@
         if (pDist <= 145 * scale) {
           markL3Objective("rescuePilot", "✓ PILOT RESCUED!", false);
           levelComplete = true;
+          recordLevelClear(3);
           oxygen = 100;
           shield = 100;
           levelBannerBadge.textContent = "Mission Accomplished · 7/7 Objectives";
@@ -2457,6 +2587,7 @@
           spawnBurstParticles(strandedPilot.x, strandedPilot.y - 24 * scale, 0, -1, 22, "251, 191, 36", 55, 190);
           sound.playRepair();
           sound.playLevelClear();
+          showVictoryScreen();
         }
       }
     }
@@ -2601,6 +2732,7 @@
       const dist = Math.hypot(it.x - px, it.y - py);
       if (dist <= pickupRadius) {
         it.collected = true;
+        levelScore += 150;
         oxygen = Math.min(100, oxygen + 20);
         pickupAnims.push({
           x: it.x,
@@ -2642,6 +2774,7 @@
       const cellDist = Math.hypot(cell.x - px, cell.y - py);
       if (cellDist <= 32 * scale) {
         cell.collected = true;
+        levelScore += 75;
         oxygen = Math.min(100, oxygen + 35);
         pickupAnims.push({
           x: cell.x,
@@ -2685,6 +2818,7 @@
       const rDist = Math.hypot(repairKit.x - px, repairKit.y - py);
       if (rDist <= 34 * scale) {
         repairKit.collected = true;
+        levelScore += 200;
         pickupAnims.push({
           x: repairKit.x,
           y: repairKit.y,
@@ -4843,6 +4977,9 @@
 
     if (mode === "playing") {
       if (!isPaused) {
+        if (!levelComplete) {
+          campaign.elapsedTime += dt;
+        }
         updateAnchorPositions(time);
         updatePlayer(dt);
         updateCamera(dt);

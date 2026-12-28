@@ -518,6 +518,59 @@
         </div>
       </div>
 
+      <!-- Final Victory Screen (shown after completing Level 3: Final Rescue) -->
+      <div id="victory-screen" class="victory-overlay" role="dialog" aria-modal="true" aria-labelledby="victory-title" hidden>
+        <div class="victory-card">
+          <div class="victory-card__emblem" aria-hidden="true">
+            <svg viewBox="0 0 48 48" width="44" height="44">
+              <circle cx="24" cy="24" r="21" fill="rgba(52,211,153,0.14)" stroke="#34d399" stroke-width="2" />
+              <path d="M15 24.5l6.2 6.2L33.5 17.5" fill="none" stroke="#6ee7b7" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </div>
+          <span class="victory-card__badge">Mission Accomplished</span>
+          <h2 id="victory-title" class="victory-card__title">Victory!</h2>
+          <p class="victory-card__sub">All orbital rescue operations complete — the pilot is safe.</p>
+
+          <ul class="victory-levels" aria-label="Completed levels">
+            <li id="vic-l1" class="victory-level is-done">
+              <span class="victory-level__check" aria-hidden="true">✓</span>
+              <span class="victory-level__name">Level 1 · Training Orbit</span>
+              <span id="vic-l1-status" class="victory-level__status">Completed</span>
+            </li>
+            <li id="vic-l2" class="victory-level is-done">
+              <span class="victory-level__check" aria-hidden="true">✓</span>
+              <span class="victory-level__name">Level 2 · Debris Field</span>
+              <span id="vic-l2-status" class="victory-level__status">Completed</span>
+            </li>
+            <li id="vic-l3" class="victory-level is-done">
+              <span class="victory-level__check" aria-hidden="true">✓</span>
+              <span class="victory-level__name">Level 3 · Final Rescue</span>
+              <span id="vic-l3-status" class="victory-level__status">Completed</span>
+            </li>
+          </ul>
+
+          <div class="victory-stats">
+            <div class="victory-stat">
+              <span class="victory-stat__label">Rescue Items</span>
+              <span id="vic-rescues" class="victory-stat__value">0 / 10</span>
+            </div>
+            <div class="victory-stat">
+              <span class="victory-stat__label">Total Score</span>
+              <span id="vic-score" class="victory-stat__value">0</span>
+            </div>
+            <div class="victory-stat">
+              <span class="victory-stat__label">Total Time</span>
+              <span id="vic-time" class="victory-stat__value">00:00</span>
+            </div>
+          </div>
+
+          <div class="victory-card__actions">
+            <button id="btn-victory-menu" class="btn btn--secondary btn--compact" type="button">Return to Menu</button>
+            <button id="btn-victory-replay" class="btn btn--primary btn--compact" type="button">Play Again</button>
+          </div>
+        </div>
+      </div>
+
       <div class="game-hint">
         <span id="player-state-label">On Platform</span>
         <span class="game-hint__sep" aria-hidden="true">&middot;</span>
