@@ -1,0 +1,180 @@
+/**
+ * Lightweight Web Audio synthesizer for Space Tether.
+ * Zero external assets required; gracefully handles autoplay limits.
+ */
+(function (global) {
+  const STORAGE_KEY = "space-tether-sound-enabled";
+
+  class SoundManager {
+    constructor() {
+      const saved = this._readStorage();
+      this.enabled = saved === null ? true : saved === "true";
+      this.ctx = null;
+      this.masterGain = null;
+      this.ambientGain = null;
+      this.ambientStarted = false;
+    }
+
+    _readStorage() {
+      try {
+        return localStorage.getItem(STORAGE_KEY);
+      } catch {
+        return null;
+      }
+    }
+
+    _writeStorage(val) {
+      try {
+        localStorage.setItem(STORAGE_KEY, String(val));
+      } catch {
+        // Ignore storage errors (private mode, restricted context)
+      }
+    }
+
+    _ensureContext() {
+      if (!this.ctx) {
+        const AudioCtx = global.AudioContext || global.webkitAudioContext;
+        if (!AudioCtx) return null;
+        this.ctx = new AudioCtx();
+        this.masterGain = this.ctx.createGain();
+        this.masterGain.gain.value = this.enabled ? 0.55 : 0;
+        this.masterGain.connect(this.ctx.destination);
+      }
+      if (this.ctx.state === "suspended") {
+        this.ctx.resume().catch(() => {});
+      }
+      return this.ctx;
+    }
+
+    _startAmbient() {
+      if (this.ambientStarted || !this.ctx || !this.masterGain) return;
+      this.ambientStarted = true;
+
+      const ambientGain = this.ctx.createGain();
+      ambientGain.gain.value = 0.0;
+      this.ambientGain = ambientGain;
+
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.value = 260;
+      filter.Q.value = 1.4;
+
+      const osc1 = this.ctx.createOscillator();
+      osc1.type = "sine";
+      osc1.frequency.value = 55; // Deep A1 orbital drone
+
+      const osc2 = this.ctx.createOscillator();
+      osc2.type = "triangle";
+      osc2.frequency.value = 82.41; // E2 fifth harmony
+
+      const lfo = this.ctx.createOscillator();
+      const lfoGain = this.ctx.createGain();
+      lfo.type = "sine";
+      lfo.frequency.value = 0.14;
+      lfoGain.gain.value = 55;
+      lfo.connect(lfoGain);
+      lfoGain.connect(filter.frequency);
+
+      osc1.connect(filter);
+      osc2.connect(filter);
+      filter.connect(ambientGain);
+      ambientGain.connect(this.masterGain);
+
+      const now = this.ctx.currentTime;
+      osc1.start(now);
+      osc2.start(now);
+      lfo.start(now);
+
+      ambientGain.gain.setTargetAtTime(this.enabled ? 0.16 : 0, now, 0.8);
+    }
+
+    unlock() {
+      const ctx = this._ensureContext();
+      if (!ctx) return;
+      this._startAmbient();
+    }
+
+    isEnabled() {
+      return this.enabled;
+    }
+
+    setEnabled(enabled) {
+      this.enabled = Boolean(enabled);
+      this._writeStorage(this.enabled);
+
+      const ctx = this._ensureContext();
+      if (ctx) {
+        this._startAmbient();
+        const now = ctx.currentTime;
+        this.masterGain.gain.setTargetAtTime(this.enabled ? 0.55 : 0, now, 0.04);
+        if (this.ambientGain) {
+          this.ambientGain.gain.setTargetAtTime(this.enabled ? 0.16 : 0, now, 0.12);
+        }
+      }
+
+      if (this.enabled) {
+        this.playToggleOn();
+      }
+      return this.enabled;
+    }
+
+    toggle() {
+      return this.setEnabled(!this.enabled);
+    }
+
+    _playTone({ freqStart, freqEnd = freqStart, duration = 0.1, type = "sine", volume = 0.18, delay = 0 }) {
+      if (!this.enabled) return;
+      const ctx = this._ensureContext();
+      if (!ctx || !this.masterGain) return;
+      this._startAmbient();
+
+      const now = ctx.currentTime + delay;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+
+      osc.type = type;
+      osc.frequency.setValueAtTime(freqStart, now);
+      if (freqEnd !== freqStart) {
+        osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), now + duration);
+      }
+
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(volume, now + Math.min(0.015, duration * 0.25));
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+
+      osc.start(now);
+      osc.stop(now + duration + 0.02);
+    }
+
+    playHover() {
+      this._playTone({ freqStart: 540, freqEnd: 620, duration: 0.045, type: "sine", volume: 0.045 });
+    }
+
+    playClick() {
+      this._playTone({ freqStart: 420, freqEnd: 680, duration: 0.085, type: "triangle", volume: 0.12 });
+    }
+
+    playToggleOn() {
+      this._playTone({ freqStart: 440, freqEnd: 587.33, duration: 0.09, type: "sine", volume: 0.13, delay: 0 });
+      this._playTone({ freqStart: 659.25, freqEnd: 880, duration: 0.14, type: "sine", volume: 0.11, delay: 0.055 });
+    }
+
+    playLaunch() {
+      this._playTone({ freqStart: 196, freqEnd: 587.33, duration: 0.34, type: "triangle", volume: 0.18, delay: 0 });
+      this._playTone({ freqStart: 392, freqEnd: 783.99, duration: 0.28, type: "sine", volume: 0.12, delay: 0.06 });
+    }
+
+    playTether(attached) {
+      if (attached) {
+        this._playTone({ freqStart: 320, freqEnd: 740, duration: 0.12, type: "triangle", volume: 0.14 });
+      } else {
+        this._playTone({ freqStart: 520, freqEnd: 240, duration: 0.11, type: "sine", volume: 0.12 });
+      }
+    }
+  }
+
+  global.SoundManager = SoundManager;
+})(window);

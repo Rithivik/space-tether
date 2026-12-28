@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Space Tether</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- Animated deep-space canvas background (also powers the active play view) -->
+  <canvas id="space-canvas" aria-hidden="true"></canvas>
+
+  <!-- Subtle vignette overlay for crisp logo & button legibility -->
+  <div class="vignette" aria-hidden="true"></div>
+
+  <main id="app" class="app">
+    <!-- TITLE SCREEN -->
+    <section id="title-screen" class="screen screen--title is-active" aria-label="Space Tether Title Screen">
+      <div class="title-panel">
+        <!-- Clear custom SVG logo + wordmark -->
+        <header class="logo" aria-label="Space Tether">
+          <svg class="logo__emblem" viewBox="0 0 280 96" width="280" height="96" role="img" aria-hidden="true">
+            <defs>
+              <linearGradient id="tetherGrad" x1="0%" y1="50%" x2="100%" y2="50%">
+                <stop offset="0%" stop-color="#38bdf8" />
+                <stop offset="50%" stop-color="#e0f2fe" />
+                <stop offset="100%" stop-color="#f59e0b" />
+              </linearGradient>
+              <radialGradient id="planetGlow" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.32" />
+                <stop offset="100%" stop-color="#38bdf8" stop-opacity="0" />
+              </radialGradient>
+              <radialGradient id="anchorGlow" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.38" />
+                <stop offset="100%" stop-color="#f59e0b" stop-opacity="0" />
+              </radialGradient>
+              <filter id="glow" x="-40%" y="-40%" width="180%" height="180%">
+                <feGaussianBlur stdDeviation="3.2" result="blur" />
+                <feMerge>
+                  <feMergeNode in="blur" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+            </defs>
+
+            <!-- Soft orbital ring behind emblem -->
+            <ellipse cx="140" cy="50" rx="112" ry="30" fill="none" stroke="rgba(148,163,184,0.18)" stroke-width="1" stroke-dasharray="4 6" transform="rotate(-7 140 50)" />
+
+            <!-- Ambient node halos -->
+            <circle cx="52" cy="54" r="28" fill="url(#planetGlow)" />
+            <circle cx="228" cy="42" r="26" fill="url(#anchorGlow)" />
+
+            <!-- Luminous connecting tether curve -->
+            <path class="logo__tether-glow" d="M 64 52 C 110 20, 170 76, 216 44" fill="none" stroke="url(#tetherGrad)" stroke-width="5" stroke-linecap="round" opacity="0.32" filter="url(#glow)" />
+            <path class="logo__tether-core" d="M 64 52 C 110 20, 170 76, 216 44" fill="none" stroke="url(#tetherGrad)" stroke-width="2.5" stroke-linecap="round" />
+
+            <!-- Mid-tether energy pulse nodes -->
+            <circle cx="114" cy="41" r="2.2" fill="#e0f2fe" opacity="0.9" />
+            <circle cx="166" cy="55" r="2.2" fill="#fef3c7" opacity="0.9" />
+
+            <!-- Left node: orbital pod / station -->
+            <g transform="translate(52, 54)">
+              <circle r="13" fill="#0b1528" stroke="#38bdf8" stroke-width="2.2" />
+              <circle r="5" fill="#e0f2fe" filter="url(#glow)" />
+              <path d="M -21 0 L -15 0 M 15 0 L 21 0" stroke="#7dd3fc" stroke-width="2" stroke-linecap="round" />
+            </g>
+
+            <!-- Right node: tethered craft / beacon -->
+            <g transform="translate(228, 42) rotate(-18)">
+              <polygon points="15,0 -10,-9 -6,0 -10,9" fill="#0b1528" stroke="#f59e0b" stroke-width="2.2" stroke-linejoin="round" />
+              <circle cx="-1" cy="0" r="3" fill="#fef3c7" filter="url(#glow)" />
+            </g>
+          </svg>
+
+          <h1 class="logo__wordmark">
+            <span class="logo__space">SPACE</span>
+            <span class="logo__tether">TETHER</span>
+          </h1>
+          <div class="logo__rule" aria-hidden="true"></div>
+        </header>
+
+        <!-- Primary Menu Buttons -->
+        <nav class="menu" aria-label="Main Menu">
+          <button id="btn-play" class="btn btn--primary" type="button">
+            <svg class="btn__icon" viewBox="0 0 24 24" aria-hidden="true">
+              <polygon points="7,5 19,12 7,19" fill="currentColor" />
+            </svg>
+            <span class="btn__label">Play</span>
+          </button>
+
+          <button id="btn-instructions" class="btn btn--secondary" type="button">
+            <svg class="btn__icon" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2" />
+              <line x1="12" y1="10.5" x2="12" y2="16.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+              <circle cx="12" cy="7.2" r="1.2" fill="currentColor" />
+            </svg>
+            <span class="btn__label">Instructions</span>
+          </button>
+
+          <button id="btn-sound" class="btn btn--secondary" type="button" aria-pressed="true">
+            <svg id="sound-icon-on" class="btn__icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M11 5L6 9H3v6h3l5 4V5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
+              <path d="M15.5 8.5a5 5 0 0 1 0 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+              <path d="M18.8 5.2a9.5 9.5 0 0 1 0 13.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+            </svg>
+            <svg id="sound-icon-off" class="btn__icon is-hidden" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M11 5L6 9H3v6h3l5 4V5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
+              <line x1="16" y1="9" x2="21" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+              <line x1="21" y1="9" x2="16" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+            </svg>
+            <span id="sound-label" class="btn__label">Sound: On</span>
+          </button>
+        </nav>
+
+        <p class="tagline">Latch. Swing. Survive the orbit.</p>
+      </div>
+    </section>
+
+    <!-- INSTRUCTIONS MODAL -->
+    <div id="instructions-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="instructions-title" hidden>
+      <div class="modal__backdrop" data-close-instructions></div>
+      <div class="modal__card">
+        <div class="modal__header">
+          <h2 id="instructions-title" class="modal__title">Instructions</h2>
+          <button id="btn-close-x" class="icon-btn" type="button" aria-label="Close instructions" data-close-instructions>
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+              <line x1="6" y1="6" x2="18" y2="18" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+              <line x1="18" y1="6" x2="6" y2="18" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+            </svg>
+          </button>
+        </div>
+
+        <div class="modal__body">
+          <p class="modal__intro">
+            Pilot your orbital craft through deep space by latching onto anchor beacons with your energy tether.
+          </p>
+
+          <ul class="instruction-list">
+            <li class="instruction-item">
+              <span class="key-badge">Click / Space</span>
+              <span class="instruction-text">Launch or release your tether to the nearest anchor node.</span>
+            </li>
+            <li class="instruction-item">
+              <span class="key-badge">Move / Arrows</span>
+              <span class="instruction-text">Guide your craft and build orbital momentum around the tether.</span>
+            </li>
+            <li class="instruction-item">
+              <span class="key-badge">Sound</span>
+              <span class="instruction-text">Toggle ambient space audio and interface sound effects anytime.</span>
+            </li>
+            <li class="instruction-item">
+              <span class="key-badge">Esc</span>
+              <span class="instruction-text">Close dialogs or return to the title screen.</span>
+            </li>
+          </ul>
+        </div>
+
+        <div class="modal__footer">
+          <button id="btn-close-instructions" class="btn btn--primary btn--compact" type="button" data-close-instructions>
+            Got It
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ACTIVE GAME VIEW (entered when clicking Play) -->
+    <section id="game-screen" class="screen screen--game" aria-label="Space Tether Game View" hidden>
+      <header class="hud">
+        <button id="btn-back" class="hud__btn" type="button">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+            <path d="M15 18l-6-6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <span>Title</span>
+        </button>
+
+        <div class="hud__status">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span>Orbit Link Active</span>
+        </div>
+
+        <button id="btn-hud-sound" class="hud__btn" type="button" aria-pressed="true" aria-label="Toggle sound">
+          <span id="hud-sound-label">Sound: On</span>
+        </button>
+      </header>
+
+      <div class="game-hint">
+        <span id="tether-state-label">Tethered</span>
+        <span class="game-hint__sep" aria-hidden="true">&middot;</span>
+        <span>Move pointer to steer &middot; Click or press Space to toggle tether &middot; Esc for title</span>
+      </div>
+    </section>
+  </main>
+
+  <script src="audio.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>
