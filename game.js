@@ -31,10 +31,13 @@
   const o2Value = document.getElementById("o2-value");
   const rescueChip = document.getElementById("rescue-chip");
   const rescueCountEl = document.getElementById("rescue-count");
-  const stepMoveEl = document.getElementById("step-move");
-  const stepAttachEl = document.getElementById("step-attach");
-  const stepReelEl = document.getElementById("step-reel");
-  const stepLandEl = document.getElementById("step-land");
+  const objMoveEl = document.getElementById("obj-move");
+  const objFindEl = document.getElementById("obj-find");
+  const objAttachEl = document.getElementById("obj-attach");
+  const objReelEl = document.getElementById("obj-reel");
+  const objSwingEl = document.getElementById("obj-swing");
+  const objCellEl = document.getElementById("obj-cell");
+  const objDockEl = document.getElementById("obj-dock");
   const levelBanner = document.getElementById("level-complete-banner");
   const levelBannerTitle = document.getElementById("level-banner-title");
   const playerStateLabel = document.getElementById("player-state-label");
@@ -89,18 +92,28 @@
   // Rescue items placed naturally along the guided lesson path
   const RESCUE_LAYOUT = [
     { id: "r1", cx: 0.43, cy: 0.58 },
-    { id: "r2", cx: 0.62, cy: 0.62 },
-    { id: "r3", cx: 0.82, cy: 0.55 },
+    { id: "r2", cx: 0.56, cy: 0.64 },
+    { id: "r3", cx: 0.79, cy: 0.56 },
   ];
 
-  const training = {
+  // Dedicated Oxygen Cell positioned along the swing arc off T-01
+  const OXYGEN_CELL_LAYOUT = { cx: 0.69, cy: 0.52 };
+
+  const objectives = {
     moved: false,
+    foundAnchor: false,
     attached: false,
-    reeled: false,
-    landed: false,
+    reeledIn: false,
+    swung: false,
+    oxygenCell: false,
+    docked: false,
     moveDistance: 0,
-    reelDistance: 0,
+    reelInDistance: 0,
+    swingTime: 0,
   };
+
+  let oxygenCell = { x: 0, y: 0, collected: false };
+  let dockingBeacon = { x: 0, y: 0 };
 
   const currentLevel = 1;
   let oxygen = 100;
@@ -226,6 +239,44 @@
     });
   }
 
+  function buildOxygenCellAndBeacon() {
+    oxygenCell = {
+      x: Math.round(Math.max(60, Math.min(width - 60, width * OXYGEN_CELL_LAYOUT.cx))),
+      y: Math.round(Math.max(110, Math.min(height - 140, height * OXYGEN_CELL_LAYOUT.cy))),
+      collected: oxygenCell ? oxygenCell.collected : false,
+    };
+    const landPlat = findPlatform("landing");
+    if (landPlat) {
+      dockingBeacon = {
+        x: Math.round(landPlat.x + landPlat.w * 0.74),
+        y: landPlat.y,
+      };
+    }
+  }
+
+  function countCompletedObjectives() {
+    return (
+      (objectives.moved ? 1 : 0) +
+      (objectives.foundAnchor ? 1 : 0) +
+      (objectives.attached ? 1 : 0) +
+      (objectives.reeledIn ? 1 : 0) +
+      (objectives.swung ? 1 : 0) +
+      (objectives.oxygenCell ? 1 : 0) +
+      (objectives.docked ? 1 : 0)
+    );
+  }
+
+  function allPriorObjectivesDone() {
+    return (
+      objectives.moved &&
+      objectives.foundAnchor &&
+      objectives.attached &&
+      objectives.reeledIn &&
+      objectives.swung &&
+      objectives.oxygenCell
+    );
+  }
+
   function countCollectedRescues() {
     let total = 0;
     for (let i = 0; i < rescueItems.length; i++) {
@@ -280,12 +331,18 @@
     releaseFlashTimer = 0;
     oxygen = 100;
     levelComplete = false;
-    training.moved = false;
-    training.attached = false;
-    training.reeled = false;
-    training.landed = false;
-    training.moveDistance = 0;
-    training.reelDistance = 0;
+    objectives.moved = false;
+    objectives.foundAnchor = false;
+    objectives.attached = false;
+    objectives.reeledIn = false;
+    objectives.swung = false;
+    objectives.oxygenCell = false;
+    objectives.docked = false;
+    objectives.moveDistance = 0;
+    objectives.reelInDistance = 0;
+    objectives.swingTime = 0;
+    oxygenCell.collected = false;
+    buildOxygenCellAndBeacon();
     rescueItems = [];
     buildRescueItems();
     levelBanner.hidden = true;
@@ -313,6 +370,7 @@
     buildPlatforms();
     buildAnchors();
     buildRescueItems();
+    buildOxygenCellAndBeacon();
     generateStars();
 
     if (wasPlaying) {
@@ -398,9 +456,9 @@
     hudSoundLabel.textContent = enabled ? "Sound: On" : "Sound: Off";
   }
 
-  function markTrainingStep(stepKey, toastText) {
-    if (training[stepKey]) return;
-    training[stepKey] = true;
+  function markObjective(key, toastText) {
+    if (objectives[key]) return;
+    objectives[key] = true;
     floatingTexts.push({
       x: player.x,
       y: player.y - player.h - 24,
@@ -409,7 +467,7 @@
       life: 0,
       maxLife: 1.35,
     });
-    if (stepKey !== "landed") {
+    if (key !== "docked" && key !== "oxygenCell") {
       sound.playPickup();
     }
   }
@@ -432,36 +490,46 @@
     rescueCountEl.textContent = `${collected} / ${total}`;
     rescueChip.classList.toggle("is-complete", allCollected);
 
-    // Update progressive training checklist chips
-    const moveActive = !training.moved;
-    const attachActive = training.moved && !training.attached;
-    const reelActive = training.attached && !training.reeled;
-    const landActive = training.reeled && !training.landed;
-    updateStepChip(stepMoveEl, training.moved, moveActive, "1");
-    updateStepChip(stepAttachEl, training.attached, attachActive, "2");
-    updateStepChip(stepReelEl, training.reeled, reelActive, "3");
-    updateStepChip(stepLandEl, training.landed, landActive, "4");
+    // Update all 7 progressive objective pills
+    const activeMove = !objectives.moved;
+    const activeFind = objectives.moved && !objectives.foundAnchor;
+    const activeAttach = objectives.foundAnchor && !objectives.attached;
+    const activeReel = objectives.attached && !objectives.reeledIn;
+    const activeSwing = objectives.reeledIn && !objectives.swung;
+    const activeCell = objectives.swung && !objectives.oxygenCell;
+    const activeDock = allPriorObjectivesDone() && !objectives.docked;
+
+    updateStepChip(objMoveEl, objectives.moved, activeMove, "1");
+    updateStepChip(objFindEl, objectives.foundAnchor, activeFind, "2");
+    updateStepChip(objAttachEl, objectives.attached, activeAttach, "3");
+    updateStepChip(objReelEl, objectives.reeledIn, activeReel, "4");
+    updateStepChip(objSwingEl, objectives.swung, activeSwing, "5");
+    updateStepChip(objCellEl, objectives.oxygenCell, activeCell, "6");
+    updateStepChip(objDockEl, objectives.docked, activeDock, "7");
 
     if (levelComplete) {
-      hudObjectiveEl.textContent = "Training Orbit complete!";
+      hudObjectiveEl.textContent = "All 7 objectives complete!";
       hudObjectiveEl.classList.add("is-ready");
-    } else if (!training.moved) {
-      hudObjectiveEl.textContent = "Step 1: Move right across LAUNCH (A/D)";
+    } else if (!objectives.moved) {
+      hudObjectiveEl.textContent = "1/7 · Move across the LAUNCH pad (A/D)";
       hudObjectiveEl.classList.remove("is-ready");
-    } else if (!training.attached) {
-      hudObjectiveEl.textContent = "Step 2: Approach anchor & press E to attach";
+    } else if (!objectives.foundAnchor) {
+      hudObjectiveEl.textContent = "2/7 · Approach an anchor until it highlights";
       hudObjectiveEl.classList.remove("is-ready");
-    } else if (!training.reeled) {
-      hudObjectiveEl.textContent = "Step 3: Hold W / S (or wheel) to reel cable";
+    } else if (!objectives.attached) {
+      hudObjectiveEl.textContent = "3/7 · Press E to attach your tether";
       hudObjectiveEl.classList.remove("is-ready");
-    } else if (!training.landed) {
-      hudObjectiveEl.textContent = "Step 4: Swing or release onto LANDING pad";
-      hudObjectiveEl.classList.add("is-ready");
-    } else if (!allCollected) {
-      hudObjectiveEl.textContent = `Collect remaining rescue kits (${collected}/${total})`;
+    } else if (!objectives.reeledIn) {
+      hudObjectiveEl.textContent = "4/7 · Hold W / ↑ (or wheel up) to reel in";
+      hudObjectiveEl.classList.remove("is-ready");
+    } else if (!objectives.swung) {
+      hudObjectiveEl.textContent = "5/7 · Pump A/D while tethered to swing";
+      hudObjectiveEl.classList.remove("is-ready");
+    } else if (!objectives.oxygenCell) {
+      hudObjectiveEl.textContent = "6/7 · Collect the glowing O₂ cell";
       hudObjectiveEl.classList.remove("is-ready");
     } else {
-      hudObjectiveEl.textContent = "Training complete!";
+      hudObjectiveEl.textContent = "7/7 · Dock safely at the LANDING beacon";
       hudObjectiveEl.classList.add("is-ready");
     }
 
@@ -660,7 +728,8 @@
     });
 
     sound.playTether(true);
-    markTrainingStep("attached", "✓ TETHER ATTACHED");
+    markObjective("foundAnchor", "✓ ANCHOR FOUND");
+    markObjective("attached", "✓ TETHER ATTACHED");
     syncPlayerHUD();
   }
 
@@ -1057,11 +1126,11 @@
       const prevLength = tetherLength;
       tetherLength = Math.max(bounds.min, Math.min(bounds.max, tetherLength + reelVelocity * dt));
 
-      const lengthDelta = Math.abs(tetherLength - prevLength);
-      if (lengthDelta > 0.25) {
-        training.reelDistance += lengthDelta;
-        if (!training.reeled && training.reelDistance >= 14 * scale) {
-          markTrainingStep("reeled", "✓ CABLE REELED");
+      // Objective 4: Reel In (specifically shortening the cable)
+      if (tetherLength < prevLength - 0.15) {
+        objectives.reelInDistance += prevLength - tetherLength;
+        if (!objectives.reeledIn && objectives.reelInDistance >= 12 * scale) {
+          markObjective("reeledIn", "✓ REELED IN");
         }
       }
 
@@ -1107,10 +1176,10 @@
     player.x += player.vx * dt;
     player.y += player.vy * dt;
 
-    if (!training.moved && Math.abs(player.vx) > 20) {
-      training.moveDistance += Math.abs(player.vx) * dt;
-      if (training.moveDistance >= 34 * scale) {
-        markTrainingStep("moved", "✓ MOVEMENT");
+    if (!objectives.moved && Math.abs(player.vx) > 20) {
+      objectives.moveDistance += Math.abs(player.vx) * dt;
+      if (objectives.moveDistance >= 34 * scale) {
+        markObjective("moved", "✓ MOVED");
       }
     }
 
@@ -1184,6 +1253,14 @@
     if (attachedAnchor && !player.grounded) {
       const targetMom = Math.max(0, Math.min(1, (curSpeed - 105 * scale) / (300 * scale)));
       swingMomentum += (targetMom - swingMomentum) * Math.min(1, dt * 9);
+
+      // Objective 5: Build swinging momentum while tethered & airborne
+      if (!objectives.swung && curSpeed >= 180 * scale) {
+        objectives.swingTime += dt;
+        if (objectives.swingTime >= 0.22 || swingMomentum >= 0.45) {
+          markObjective("swung", "✓ SWING COMPLETE");
+        }
+      }
 
       if (prevVyForWhoosh > 25 * scale && player.vy <= 25 * scale && curSpeed > 250 * scale && whooshCooldown <= 0) {
         sound.playSwingWhoosh();
@@ -1263,30 +1340,30 @@
       placePlayerOnPlatform(findPlatform(checkpointId), true);
     }
 
-    // Complete Level 1: Training Orbit upon landing safely on the LANDING pad
+    // Objective 7: Dock safely at the beacon on the LANDING pad
     if (
       !levelComplete &&
       player.grounded &&
-      player.currentPlatformId === "landing"
+      player.currentPlatformId === "landing" &&
+      allPriorObjectivesDone()
     ) {
-      if (!training.landed) {
-        markTrainingStep("landed", "✓ SAFE LANDING");
-      }
-      if (training.attached && training.reeled && training.moved) {
+      const distToBeacon = Math.hypot(player.x - dockingBeacon.x, player.y - dockingBeacon.y);
+      if (distToBeacon <= 155 * scale) {
+        markObjective("docked", "✓ DOCKED AT BEACON");
         levelComplete = true;
         oxygen = 100;
         levelBannerTitle.textContent = `Level ${currentLevel}: Training Orbit Cleared`;
         levelBanner.hidden = false;
         rings.push({
-          x: player.x,
-          y: player.y - player.h * 0.5,
+          x: dockingBeacon.x,
+          y: dockingBeacon.y - 26 * scale,
           radius: 12,
           maxRadius: 96,
           alpha: 0.95,
           color: "52, 211, 153",
         });
-        spawnBurstParticles(player.x, player.y - player.h * 0.5, 0, -1, 22, "52, 211, 153", 55, 190);
-        spawnBurstParticles(player.x, player.y - player.h * 0.5, 0, -1, 14, "251, 191, 36", 45, 160);
+        spawnBurstParticles(dockingBeacon.x, dockingBeacon.y - 26 * scale, 0, -1, 24, "52, 211, 153", 55, 190);
+        spawnBurstParticles(player.x, player.y - player.h * 0.5, 0, -1, 16, "251, 191, 36", 45, 160);
         sound.playLevelClear();
       }
     }
@@ -1334,6 +1411,9 @@
     if (!attachedAnchor && closest && closest.id !== lastLockedAnchorId && anchorLockCooldown <= 0) {
       sound.playAnchorLock();
       anchorLockCooldown = 0.22;
+    }
+    if (closest) {
+      markObjective("foundAnchor", "✓ ANCHOR FOUND");
     }
     lastLockedAnchorId = !attachedAnchor && closest ? closest.id : null;
 
@@ -1411,6 +1491,28 @@
           color: "#fef08a",
           life: 0,
           maxLife: 1.25,
+        });
+        sound.playPickup();
+      }
+    }
+
+    // Objective 6: Collect dedicated Oxygen Cell
+    if (!oxygenCell.collected) {
+      const cellDist = Math.hypot(oxygenCell.x - px, oxygenCell.y - py);
+      if (cellDist <= 32 * scale) {
+        oxygenCell.collected = true;
+        oxygen = Math.min(100, oxygen + 35);
+        markObjective("oxygenCell", "✓ O₂ CELL (+35%)");
+
+        spawnBurstParticles(oxygenCell.x, oxygenCell.y, 0, -0.5, 18, "56, 189, 248", 45, 155);
+        spawnBurstParticles(oxygenCell.x, oxygenCell.y, 0, -0.5, 10, "224, 242, 254", 35, 120);
+        rings.push({
+          x: oxygenCell.x,
+          y: oxygenCell.y,
+          radius: 8,
+          maxRadius: 54,
+          alpha: 0.95,
+          color: "56, 189, 248",
         });
         sound.playPickup();
       }
@@ -1649,7 +1751,7 @@
     }
 
     // 1. Movement cue above LAUNCH
-    if (startPlat && !training.moved) {
+    if (startPlat && !objectives.moved) {
       drawGuidePill(
         startPlat.x + startPlat.w * 0.5,
         startPlat.y - 68 * scale + bob,
@@ -1659,55 +1761,211 @@
       );
     }
 
-    // Gentle jump cue between LAUNCH and WALKWAY once moved, before attaching
-    if (startPlat && walkPlat && training.moved && !training.attached && player.currentPlatformId === "start") {
+    // Gentle jump cue between LAUNCH and WALKWAY once moved, before finding anchor
+    if (startPlat && walkPlat && objectives.moved && !objectives.foundAnchor && player.currentPlatformId === "start") {
       const gx = (startPlat.x + startPlat.w + walkPlat.x) * 0.5;
       const gy = Math.min(startPlat.y, walkPlat.y) - 36 * scale + bob;
-      drawGuidePill(gx, gy, "SPACE TO HOP  →", "rgba(125, 211, 252, 0.55)", "#e0f2fe");
+      drawGuidePill(gx, gy, "HOP TO FIND ANCHOR  →", "rgba(125, 211, 252, 0.62)", "#e0f2fe");
     }
 
-    // 2. Attach cue near main anchor T-01 once moved
-    if (mainAnchor && training.moved && !training.attached && !attachedAnchor) {
+    // 2/3. Attach cue near main anchor T-01 once moved, before attaching
+    if (mainAnchor && objectives.moved && !objectives.attached && !attachedAnchor) {
       drawGuidePill(
         mainAnchor.x,
         mainAnchor.y - 68 * scale + bob,
-        "APPROACH & PRESS [E] TO ATTACH",
+        objectives.foundAnchor ? "PRESS [E] TO ATTACH" : "FIND THIS ANCHOR →",
         "rgba(251, 191, 36, 0.78)",
         "#fef3c7"
       );
     }
 
-    // 3. Reel cue while tethered and before completing reel step
-    if (attachedAnchor && !training.reeled) {
+    // 4. Reel In cue while tethered and before completing reel-in objective
+    if (attachedAnchor && !objectives.reeledIn) {
       drawGuidePill(
         attachedAnchor.x,
         attachedAnchor.y - 68 * scale + bob,
-        "HOLD [W/S] OR WHEEL TO REEL",
+        "HOLD [W / ↑] OR WHEEL UP TO REEL IN",
         "rgba(52, 211, 153, 0.85)",
         "#a7f3d0"
       );
     }
 
-    // 4. Safe Landing beacon above LANDING pad
-    if (landPlat && !levelComplete) {
-      const lx = landPlat.x + landPlat.w * 0.5;
-      const showPrompt = training.attached || training.reeled;
-      if (showPrompt) {
-        drawGuidePill(
-          lx,
-          landPlat.y - 68 * scale + bob,
-          "SAFE LANDING",
-          "rgba(52, 211, 153, 0.82)",
-          "#a7f3d0"
-        );
-      }
+    // 5. Swing cue while tethered after reeling in
+    if (attachedAnchor && objectives.reeledIn && !objectives.swung) {
+      drawGuidePill(
+        attachedAnchor.x,
+        attachedAnchor.y - 68 * scale + bob,
+        "HOLD [A / D] TO SWING!",
+        "rgba(251, 191, 36, 0.85)",
+        "#fef3c7"
+      );
+    }
+
+    // 6. Oxygen Cell cue
+    if (!oxygenCell.collected && objectives.swung) {
+      drawGuidePill(
+        oxygenCell.x,
+        oxygenCell.y - 38 * scale + bob * 0.6,
+        "COLLECT O₂ CELL",
+        "rgba(56, 189, 248, 0.88)",
+        "#e0f2fe"
+      );
+    }
+
+    // 7. Docking Beacon cue above LANDING
+    if (landPlat && !levelComplete && allPriorObjectivesDone()) {
+      drawGuidePill(
+        dockingBeacon.x,
+        dockingBeacon.y - 84 * scale + bob,
+        "DOCK AT BEACON",
+        "rgba(52, 211, 153, 0.9)",
+        "#a7f3d0"
+      );
     }
 
     ctx.restore();
   }
 
+  function drawDockingBeacon(time) {
+    const bx = dockingBeacon.x;
+    const by = dockingBeacon.y;
+    const ready = allPriorObjectivesDone() && !levelComplete;
+    const done = levelComplete;
+    const pulse = (time * (ready ? 1.4 : 0.7)) % 1;
+    const headY = by - 44 * scale;
+
+    ctx.save();
+
+    // Expanding radar signal ring from beacon head
+    const ringR = (10 + pulse * (ready ? 48 : 26)) * scale;
+    ctx.strokeStyle = done || ready
+      ? `rgba(52, 211, 153, ${((1 - pulse) * (ready ? 0.78 : 0.45)).toFixed(3)})`
+      : `rgba(56, 189, 248, ${((1 - pulse) * 0.42).toFixed(3)})`;
+    ctx.lineWidth = ready ? 2.2 : 1.4;
+    ctx.beginPath();
+    ctx.arc(bx, headY, ringR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Subtle docking beam linking player to beacon once complete
+    if (done) {
+      ctx.strokeStyle = "rgba(52, 211, 153, 0.55)";
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath();
+      ctx.moveTo(bx, headY);
+      ctx.lineTo(player.x, player.y - player.h * 0.5);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // Beacon base & mast
+    ctx.fillStyle = "#1e293b";
+    ctx.strokeStyle = ready || done ? "#34d399" : "#64748b";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.roundRect(bx - 12 * scale, by - 7 * scale, 24 * scale, 7 * scale, 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = "#94a3b8";
+    ctx.lineWidth = 3 * scale;
+    ctx.beginPath();
+    ctx.moveTo(bx, by - 7 * scale);
+    ctx.lineTo(bx, headY + 6 * scale);
+    ctx.stroke();
+
+    // Cross dish struts
+    ctx.strokeStyle = ready || done ? "rgba(52, 211, 153, 0.85)" : "rgba(148, 163, 184, 0.55)";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(bx - 9 * scale, headY + 14 * scale);
+    ctx.lineTo(bx + 9 * scale, headY + 14 * scale);
+    ctx.stroke();
+
+    // Beacon core lamp
+    const glow = ctx.createRadialGradient(bx, headY, 2, bx, headY, 26 * scale);
+    glow.addColorStop(0, ready || done ? "rgba(52, 211, 153, 0.7)" : "rgba(56, 189, 248, 0.42)");
+    glow.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(bx, headY, 26 * scale, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = ready || done ? "#6ee7b7" : "#7dd3fc";
+    ctx.strokeStyle = "#0b1528";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(bx, headY, 6.8 * scale, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  function drawOxygenCell(time) {
+    if (oxygenCell.collected) return;
+    const bob = Math.sin(time * 3.1) * 5;
+    const x = oxygenCell.x;
+    const y = oxygenCell.y + bob;
+    const pulse = 0.72 + 0.28 * Math.sin(time * 4.8);
+
+    ctx.save();
+
+    // Vibrant cyan energy halo
+    const halo = ctx.createRadialGradient(x, y, 2, x, y, 36 * scale);
+    halo.addColorStop(0, `rgba(56, 189, 248, ${(0.52 * pulse).toFixed(3)})`);
+    halo.addColorStop(0.5, `rgba(14, 165, 233, ${(0.22 * pulse).toFixed(3)})`);
+    halo.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(x, y, 36 * scale, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Rotating dashed orbital ring
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(time * 0.9);
+    ctx.strokeStyle = `rgba(186, 230, 253, ${(0.72 * pulse).toFixed(3)})`;
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([5, 6]);
+    ctx.beginPath();
+    ctx.arc(0, 0, 21 * scale, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+
+    // Pressurized O2 capsule cylinder
+    const cw = 18 * scale;
+    const ch = 26 * scale;
+    const capGrad = ctx.createLinearGradient(x - cw / 2, y - ch / 2, x + cw / 2, y + ch / 2);
+    capGrad.addColorStop(0, "#0284c7");
+    capGrad.addColorStop(0.5, "#38bdf8");
+    capGrad.addColorStop(1, "#0369a1");
+    ctx.fillStyle = capGrad;
+    ctx.strokeStyle = "#e0f2fe";
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.roundRect(x - cw / 2, y - ch / 2, cw, ch, 8 * scale);
+    ctx.fill();
+    ctx.stroke();
+
+    // End caps
+    ctx.fillStyle = "#e2e8f0";
+    ctx.fillRect(x - cw * 0.34, y - ch / 2 - 2 * scale, cw * 0.68, 3.2 * scale);
+    ctx.fillRect(x - cw * 0.34, y + ch / 2 - 1.2 * scale, cw * 0.68, 3.2 * scale);
+
+    // Crisp O2 emblem
+    ctx.font = "800 9.5px \"Cascadia Code\", Consolas, ui-monospace, monospace";
+    ctx.fillStyle = "#041628";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("O₂", x, y + 0.5);
+
+    ctx.restore();
+  }
+
   function drawPlatforms(time) {
-    const landReady = !levelComplete && training.reeled;
+    const landReady = !levelComplete && allPriorObjectivesDone();
     ctx.save();
     for (let i = 0; i < platforms.length; i++) {
       const p = platforms[i];
@@ -2445,7 +2703,9 @@
       drawReleaseTrajectory();
       drawAnchors(time);
       drawPlatforms(time);
+      drawDockingBeacon(time);
       drawRescueItems(time);
+      drawOxygenCell(time);
       drawTrainingGuides(time);
       drawSwingTrail();
       drawTetherCable(time);

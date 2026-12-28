@@ -226,7 +226,7 @@
                 <span id="hud-status-label">Thruster Ready</span>
               </span>
             </div>
-            <div id="hud-objective" class="hud__objective">Move right to begin training</div>
+            <div id="hud-objective" class="hud__objective">1/7 · Move across the LAUNCH pad (A/D)</div>
           </div>
         </div>
 
@@ -265,26 +265,41 @@
         </div>
       </header>
 
-      <!-- Compact progressive training checklist for Level 1: Training Orbit -->
-      <nav id="training-bar" class="training-bar" aria-label="Training steps">
-        <span id="step-move" class="training-step is-active">
+      <!-- 7-objective checklist for Level 1: Training Orbit -->
+      <nav id="training-bar" class="training-bar" aria-label="Level 1 Objectives">
+        <span id="obj-move" class="training-step is-active">
           <span class="training-step__check" aria-hidden="true">1</span>
-          <span>Move <kbd>A/D</kbd></span>
+          <span>Move</span>
         </span>
         <span class="training-sep" aria-hidden="true">&rsaquo;</span>
-        <span id="step-attach" class="training-step">
+        <span id="obj-find" class="training-step">
           <span class="training-step__check" aria-hidden="true">2</span>
+          <span>Anchor</span>
+        </span>
+        <span class="training-sep" aria-hidden="true">&rsaquo;</span>
+        <span id="obj-attach" class="training-step">
+          <span class="training-step__check" aria-hidden="true">3</span>
           <span>Attach <kbd>E</kbd></span>
         </span>
         <span class="training-sep" aria-hidden="true">&rsaquo;</span>
-        <span id="step-reel" class="training-step">
-          <span class="training-step__check" aria-hidden="true">3</span>
-          <span>Reel <kbd>W/S</kbd></span>
+        <span id="obj-reel" class="training-step">
+          <span class="training-step__check" aria-hidden="true">4</span>
+          <span>Reel In <kbd>W</kbd></span>
         </span>
         <span class="training-sep" aria-hidden="true">&rsaquo;</span>
-        <span id="step-land" class="training-step">
-          <span class="training-step__check" aria-hidden="true">4</span>
-          <span>Safe Landing</span>
+        <span id="obj-swing" class="training-step">
+          <span class="training-step__check" aria-hidden="true">5</span>
+          <span>Swing</span>
+        </span>
+        <span class="training-sep" aria-hidden="true">&rsaquo;</span>
+        <span id="obj-cell" class="training-step">
+          <span class="training-step__check" aria-hidden="true">6</span>
+          <span>O<sub>2</sub> Cell</span>
+        </span>
+        <span class="training-sep" aria-hidden="true">&rsaquo;</span>
+        <span id="obj-dock" class="training-step">
+          <span class="training-step__check" aria-hidden="true">7</span>
+          <span>Dock</span>
         </span>
       </nav>
       </div>
@@ -292,9 +307,9 @@
       <!-- Lightweight non-blocking banner shown when Training Orbit is completed -->
       <div id="level-complete-banner" class="level-banner" role="status" aria-live="polite" hidden>
         <div class="level-banner__content">
-          <span class="level-banner__badge">Training Complete</span>
+          <span class="level-banner__badge">Mission Complete · 7/7 Objectives</span>
           <span id="level-banner-title" class="level-banner__title">Level 1: Training Orbit Cleared</span>
-          <span class="level-banner__sub">Movement, tether attach, reeling &amp; safe landing mastered.</span>
+          <span class="level-banner__sub">Moved, anchored, reeled in, swung, grabbed O<sub>2</sub> cell &amp; docked at the beacon.</span>
         </div>
         <button id="btn-replay-level" class="btn btn--primary btn--compact" type="button">Replay</button>
       </div>
