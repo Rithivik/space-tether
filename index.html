@@ -253,6 +253,13 @@
             <span class="hud__rescue-label">Rescue</span>
             <span id="rescue-count" class="hud__metric-value">0 / 3</span>
           </div>
+
+          <div id="checkpoint-chip" class="hud__metric hud__metric--cp" aria-label="Latest checkpoint">
+            <svg class="cp-icon" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+              <path d="M6 21V4h9l-1.8 4L15 12H6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span id="checkpoint-label" class="hud__metric-value">CP-1</span>
+          </div>
         </div>
 
         <div class="hud__actions">
@@ -302,6 +309,19 @@
           <span>Dock</span>
         </span>
       </nav>
+      <!-- Non-blocking notice explaining why the astronaut returned to the latest checkpoint -->
+      <div id="respawn-notice" class="respawn-notice" role="status" aria-live="polite" hidden>
+        <div class="respawn-notice__body">
+          <div id="respawn-notice-title" class="respawn-notice__title">Returned to Checkpoint</div>
+          <p id="respawn-notice-text" class="respawn-notice__text"></p>
+        </div>
+        <button id="btn-dismiss-notice" class="icon-btn respawn-notice__close" type="button" aria-label="Dismiss notice">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+            <line x1="6" y1="6" x2="18" y2="18" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+            <line x1="18" y1="6" x2="6" y2="18" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+          </svg>
+        </button>
+      </div>
       </div>
 
       <!-- Lightweight non-blocking banner shown when Training Orbit is completed -->

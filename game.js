@@ -38,6 +38,11 @@
   const objSwingEl = document.getElementById("obj-swing");
   const objCellEl = document.getElementById("obj-cell");
   const objDockEl = document.getElementById("obj-dock");
+  const checkpointLabelEl = document.getElementById("checkpoint-label");
+  const respawnNotice = document.getElementById("respawn-notice");
+  const respawnNoticeTitle = document.getElementById("respawn-notice-title");
+  const respawnNoticeText = document.getElementById("respawn-notice-text");
+  const btnDismissNotice = document.getElementById("btn-dismiss-notice");
   const levelBanner = document.getElementById("level-complete-banner");
   const levelBannerTitle = document.getElementById("level-banner-title");
   const playerStateLabel = document.getElementById("player-state-label");
@@ -99,6 +104,13 @@
   // Dedicated Oxygen Cell positioned along the swing arc off T-01
   const OXYGEN_CELL_LAYOUT = { cx: 0.69, cy: 0.52 };
 
+  // Level 1 checkpoints placed cleanly on safe platforms (monotonic order)
+  const CHECKPOINT_LAYOUT = [
+    { id: "start", code: "CP-1", platformLabel: "LAUNCH", order: 0, xRatio: 0.42 },
+    { id: "walkway", code: "CP-2", platformLabel: "WALKWAY", order: 1, xRatio: 0.5 },
+    { id: "landing", code: "CP-3", platformLabel: "LANDING", order: 2, xRatio: 0.28 },
+  ];
+
   const objectives = {
     moved: false,
     foundAnchor: false,
@@ -121,6 +133,7 @@
   let platforms = [];
   let anchors = [];
   let rescueItems = [];
+  let checkpoints = [];
   let nearestAnchor = null;
   let attachedAnchor = null;
   let tetherLength = 0;
@@ -135,6 +148,8 @@
   let lastLockedAnchorId = null;
   let anchorLockCooldown = 0;
   let checkpointId = "start";
+  let checkpointOrder = 0;
+  let noticeTimer = null;
 
   function getTetherBounds() {
     return {
@@ -285,6 +300,79 @@
     return total;
   }
 
+  function buildCheckpoints() {
+    checkpoints = CHECKPOINT_LAYOUT.map((def) => {
+      const p = findPlatform(def.id);
+      return {
+        id: def.id,
+        code: def.code,
+        platformLabel: def.platformLabel,
+        order: def.order,
+        x: p ? Math.round(p.x + p.w * def.xRatio) : 0,
+        y: p ? p.y : 0,
+        reached: def.order <= checkpointOrder,
+      };
+    });
+  }
+
+  function getCheckpoint(id) {
+    return checkpoints.find((c) => c.id === id) || checkpoints[0];
+  }
+
+  function activateCheckpoint(platformId) {
+    const cp = checkpoints.find((c) => c.id === platformId);
+    if (!cp || cp.order <= checkpointOrder) return;
+    checkpointOrder = cp.order;
+    checkpointId = cp.id;
+    checkpoints.forEach((c) => {
+      c.reached = c.order <= checkpointOrder;
+    });
+
+    spawnBurstParticles(cp.x, cp.y - 22 * scale, 0, -1, 14, "52, 211, 153", 38, 125);
+    rings.push({
+      x: cp.x,
+      y: cp.y - 22 * scale,
+      radius: 8,
+      maxRadius: 48,
+      alpha: 0.92,
+      color: "52, 211, 153",
+    });
+    floatingTexts.push({
+      x: cp.x,
+      y: cp.y - 46 * scale,
+      text: `CHECKPOINT SAVED · ${cp.code}`,
+      color: "#6ee7b7",
+      life: 0,
+      maxLife: 1.5,
+    });
+    sound.playCheckpoint();
+    syncPlayerHUD();
+  }
+
+  function showRespawnNotice(title, text, isOxygen = false) {
+    if (noticeTimer) {
+      window.clearTimeout(noticeTimer);
+      noticeTimer = null;
+    }
+    respawnNoticeTitle.textContent = title;
+    respawnNoticeText.textContent = text;
+    respawnNotice.classList.toggle("is-oxygen", isOxygen);
+    respawnNotice.hidden = false;
+
+    noticeTimer = window.setTimeout(() => {
+      respawnNotice.hidden = true;
+      noticeTimer = null;
+    }, 5600);
+  }
+
+  function hideRespawnNotice() {
+    if (noticeTimer) {
+      window.clearTimeout(noticeTimer);
+      noticeTimer = null;
+    }
+    respawnNotice.hidden = true;
+  }
+
   function findPlatform(id) {
     return platforms.find((p) => p.id === id) || platforms[0];
   }
@@ -320,8 +408,42 @@
     syncPlayerHUD();
   }
 
+  function placePlayerOnCheckpoint(cp, playSound = false) {
+    if (!cp) return;
+    const platform = findPlatform(cp.id);
+    if (!platform) return;
+    player.x = cp.x;
+    player.y = cp.y;
+    player.vx = 0;
+    player.vy = 0;
+    player.grounded = true;
+    player.currentPlatformId = platform.id;
+    player.coyoteTimer = 0.12;
+    player.jumpBufferTimer = 0;
+    player.launchReady = true;
+    player.launchAnimTimer = 0;
+    player.squashX = 1.15;
+    player.squashY = 0.86;
+    player.respawnFade = 0;
+
+    rings.push({
+      x: player.x,
+      y: player.y - player.h * 0.5,
+      radius: 8,
+      maxRadius: 48,
+      alpha: 0.92,
+      color: "52, 211, 153",
+    });
+
+    if (playSound) {
+      sound.playRespawn();
+    }
+    syncPlayerHUD();
+  }
+
   function resetToStart(playSound = false) {
     checkpointId = "start";
+    checkpointOrder = 0;
     attachedAnchor = null;
     tetherLength = 0;
     tetherTension = 0;
@@ -343,6 +465,8 @@
     objectives.swingTime = 0;
     oxygenCell.collected = false;
     buildOxygenCellAndBeacon();
+    buildCheckpoints();
+    hideRespawnNotice();
     rescueItems = [];
     buildRescueItems();
     levelBanner.hidden = true;
@@ -350,7 +474,7 @@
     rings = [];
     swingTrail = [];
     floatingTexts = [];
-    placePlayerOnPlatform(findPlatform("start"), playSound);
+    placePlayerOnCheckpoint(getCheckpoint("start"), playSound);
   }
 
   function resize() {
@@ -371,6 +495,7 @@
     buildAnchors();
     buildRescueItems();
     buildOxygenCellAndBeacon();
+    buildCheckpoints();
     generateStars();
 
     if (wasPlaying) {
@@ -486,9 +611,13 @@
     const total = rescueItems.length || RESCUE_LAYOUT.length;
     const allCollected = collected >= total;
 
+    const activeCp = getCheckpoint(checkpointId);
     hudLevelEl.textContent = LEVEL_NAME;
     rescueCountEl.textContent = `${collected} / ${total}`;
     rescueChip.classList.toggle("is-complete", allCollected);
+    if (activeCp) {
+      checkpointLabelEl.textContent = activeCp.code;
+    }
 
     // Update all 7 progressive objective pills
     const activeMove = !objectives.moved;
@@ -659,6 +788,7 @@
   function returnToTitle() {
     sound.playClick();
     mode = "title";
+    hideRespawnNotice();
     attachedAnchor = null;
     tetherLength = 0;
     tetherTension = 0;
@@ -902,6 +1032,7 @@
     btnReplayLevel.blur();
   });
   btnBack.addEventListener("click", returnToTitle);
+  btnDismissNotice.addEventListener("click", hideRespawnNotice);
 
   [btnPlay, btnInstructions, btnSound, btnBack, btnReset, btnReplayLevel, btnHudSound].forEach((btn) => {
     btn.addEventListener("mouseenter", () => sound.playHover());
@@ -1317,8 +1448,8 @@
       player.vy = 0;
       player.grounded = true;
       player.currentPlatformId = landedPlatform.id;
-      checkpointId = landedPlatform.id;
       player.launchReady = true;
+      activateCheckpoint(landedPlatform.id);
 
       if (!prevGrounded && impactVy > 95 * scale) {
         player.squashX = 1.24;
@@ -1331,13 +1462,28 @@
       player.currentPlatformId = null;
     }
 
-    // Respawn on last safe platform if astronaut drifts off below the viewport
+    // Return to latest checkpoint if the astronaut falls below the safe platforms
     if (player.y > height + 95) {
+      const cp = getCheckpoint(checkpointId);
+      const wasTethered = Boolean(attachedAnchor);
       attachedAnchor = null;
       tetherLength = 0;
       tetherTension = 0;
-      oxygen = Math.max(25, oxygen - 15);
-      placePlayerOnPlatform(findPlatform(checkpointId), true);
+      reelVelocity = 0;
+      reelWheelTarget = 0;
+      swingMomentum = 0;
+      const o2Before = oxygen;
+      oxygen = Math.max(35, oxygen - 15);
+      const o2Lost = Math.round(o2Before - oxygen);
+      placePlayerOnCheckpoint(cp, true);
+
+      const tetherNote = wasTethered ? " Your tether detached." : "";
+      const o2Note = o2Lost > 0 ? ` Oxygen dropped by ${o2Lost}%.` : "";
+      showRespawnNotice(
+        `Returned to ${cp.code} · ${cp.platformLabel}`,
+        `You fell below the safe orbital platforms.${tetherNote} Your suit returned you to your latest checkpoint (${cp.platformLabel}).${o2Note}`,
+        false
+      );
     }
 
     // Objective 7: Dock safely at the beacon on the LANDING pad
@@ -1444,20 +1590,20 @@
     }
 
     if (oxygen <= 0) {
-      floatingTexts.push({
-        x: width * 0.5,
-        y: Math.max(110, height * 0.25),
-        text: "O₂ DEPLETED · RESPAWNED",
-        color: "#f87171",
-        life: 0,
-        maxLife: 1.5,
-      });
+      const cp = getCheckpoint(checkpointId);
       attachedAnchor = null;
       tetherLength = 0;
       tetherTension = 0;
+      reelVelocity = 0;
+      reelWheelTarget = 0;
+      swingMomentum = 0;
       oxygen = 100;
-      checkpointId = "start";
-      placePlayerOnPlatform(findPlatform("start"), true);
+      placePlayerOnCheckpoint(cp, true);
+      showRespawnNotice(
+        `O₂ Depleted · Returned to ${cp.code}`,
+        `Your oxygen tank reached 0%. Emergency suit recovery returned you to your latest checkpoint (${cp.platformLabel}) with 100% O₂.`,
+        true
+      );
     }
   }
 
@@ -1823,6 +1969,70 @@
       );
     }
 
+    ctx.restore();
+  }
+
+  function drawCheckpoints(time) {
+    ctx.save();
+    for (let i = 0; i < checkpoints.length; i++) {
+      const cp = checkpoints[i];
+      const isLatest = cp.id === checkpointId;
+      const reached = cp.reached;
+      const cx = cp.x;
+      const cy = cp.y;
+      const poleTop = cy - 30 * scale;
+      const pulse = 0.65 + 0.35 * Math.sin(time * 3.6 + i);
+
+      // Subtle glowing halo on active latest checkpoint
+      if (isLatest) {
+        const halo = ctx.createRadialGradient(cx, poleTop, 2, cx, poleTop, 28 * scale);
+        halo.addColorStop(0, `rgba(52, 211, 153, ${(0.42 * pulse).toFixed(3)})`);
+        halo.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.fillStyle = halo;
+        ctx.beginPath();
+        ctx.arc(cx, poleTop, 28 * scale, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Base mounting plate
+      ctx.fillStyle = "#1e293b";
+      ctx.strokeStyle = isLatest ? "#34d399" : reached ? "#38bdf8" : "#64748b";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.roundRect(cx - 8 * scale, cy - 4.5 * scale, 16 * scale, 4.5 * scale, 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Vertical pylon mast
+      ctx.strokeStyle = isLatest ? "#a7f3d0" : reached ? "#bae6fd" : "#64748b";
+      ctx.lineWidth = 2.2 * scale;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 4.5 * scale);
+      ctx.lineTo(cx, poleTop);
+      ctx.stroke();
+
+      // Checkpoint pennant flag
+      ctx.fillStyle = isLatest ? "#34d399" : reached ? "#38bdf8" : "rgba(100, 116, 139, 0.55)";
+      ctx.beginPath();
+      ctx.moveTo(cx, poleTop);
+      ctx.lineTo(cx + 15 * scale, poleTop + 5 * scale);
+      ctx.lineTo(cx, poleTop + 10 * scale);
+      ctx.closePath();
+      ctx.fill();
+
+      // Top beacon dot
+      ctx.fillStyle = isLatest ? "#ecfdf5" : reached ? "#e0f2fe" : "#94a3b8";
+      ctx.beginPath();
+      ctx.arc(cx, poleTop, 2.5 * scale, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Compact label above pylon
+      ctx.font = "700 9px \"Cascadia Code\", Consolas, ui-monospace, monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = isLatest ? "#6ee7b7" : reached ? "#7dd3fc" : "rgba(148, 163, 184, 0.65)";
+      ctx.fillText(isLatest ? `${cp.code} · SAVED` : cp.code, cx, poleTop - 10 * scale);
+    }
     ctx.restore();
   }
 
@@ -2703,6 +2913,7 @@
       drawReleaseTrajectory();
       drawAnchors(time);
       drawPlatforms(time);
+      drawCheckpoints(time);
       drawDockingBeacon(time);
       drawRescueItems(time);
       drawOxygenCell(time);

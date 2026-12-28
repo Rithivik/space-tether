@@ -230,6 +230,11 @@
       this._playTone({ freqStart: 659.25, freqEnd: 659.25, duration: 0.12, type: "triangle", volume: 0.14, delay: 0.1 });
       this._playTone({ freqStart: 783.99, freqEnd: 1046.5, duration: 0.28, type: "sine", volume: 0.15, delay: 0.2 });
     }
+
+    playCheckpoint() {
+      this._playTone({ freqStart: 440, freqEnd: 554.37, duration: 0.085, type: "sine", volume: 0.1, delay: 0 });
+      this._playTone({ freqStart: 659.25, freqEnd: 880, duration: 0.14, type: "triangle", volume: 0.1, delay: 0.07 });
+    }
   }
 
   global.SoundManager = SoundManager;
