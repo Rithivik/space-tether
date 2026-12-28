@@ -77,6 +77,9 @@
   let platforms = [];
   let anchors = [];
   let nearestAnchor = null;
+  let attachedAnchor = null;
+  let tetherLength = 0;
+  let tetherTension = 0;
   let lastLockedAnchorId = null;
   let anchorLockCooldown = 0;
   let checkpointId = "start";
@@ -122,6 +125,7 @@
   function buildAnchors() {
     const range = Math.round(188 * scale);
     const prevById = new Map(anchors.map((a) => [a.id, a]));
+    const attachedId = attachedAnchor ? attachedAnchor.id : null;
     anchors = ANCHOR_LAYOUT.map((def, idx) => {
       const prev = prevById.get(def.id);
       return {
@@ -135,9 +139,16 @@
         isNearest: false,
         highlight: prev ? prev.highlight : 0, // 0..1 smooth primary highlight
         nearGlow: prev ? prev.nearGlow : 0,   // 0..1 smooth secondary range glow
+        attachGlow: prev ? prev.attachGlow : 0, // 0..1 smooth attached state glow
         distance: Infinity,
       };
     });
+    if (attachedId) {
+      attachedAnchor = anchors.find((a) => a.id === attachedId) || null;
+      if (attachedAnchor) {
+        tetherLength = Math.max(64 * scale, Math.min(attachedAnchor.range, tetherLength));
+      }
+    }
   }
 
   function findPlatform(id) {
@@ -177,6 +188,9 @@
 
   function resetToStart(playSound = false) {
     checkpointId = "start";
+    attachedAnchor = null;
+    tetherLength = 0;
+    tetherTension = 0;
     particles = [];
     rings = [];
     placePlayerOnPlatform(findPlatform("start"), playSound);
@@ -284,20 +298,27 @@
   }
 
   function syncPlayerHUD() {
-    if (nearestAnchor) {
-      hudStatusLabel.textContent = `Anchor Ready (${nearestAnchor.label})`;
-      statusDot.classList.remove("is-recharging");
+    if (attachedAnchor) {
+      hudStatusLabel.textContent = `Tethered (${attachedAnchor.label})`;
+      statusDot.classList.remove("is-recharging", "is-anchor");
+      statusDot.classList.add("is-tethered");
+    } else if (nearestAnchor) {
+      hudStatusLabel.textContent = `Press E · ${nearestAnchor.label}`;
+      statusDot.classList.remove("is-recharging", "is-tethered");
       statusDot.classList.add("is-anchor");
     } else if (player.launchReady) {
       hudStatusLabel.textContent = "Thruster Ready";
-      statusDot.classList.remove("is-recharging", "is-anchor");
+      statusDot.classList.remove("is-recharging", "is-anchor", "is-tethered");
     } else {
       hudStatusLabel.textContent = "Land to Recharge";
-      statusDot.classList.remove("is-anchor");
+      statusDot.classList.remove("is-anchor", "is-tethered");
       statusDot.classList.add("is-recharging");
     }
 
-    if (player.grounded) {
+    if (attachedAnchor) {
+      playerStateLabel.textContent = "Tethered";
+      playerStateLabel.style.color = "#34d399";
+    } else if (player.grounded) {
       const plat = findPlatform(player.currentPlatformId);
       playerStateLabel.textContent = plat ? `Safe: ${plat.label}` : "On Platform";
       playerStateLabel.style.color = "#7dd3fc";
@@ -343,6 +364,9 @@
     buildAnchors();
     lastLockedAnchorId = null;
     nearestAnchor = null;
+    attachedAnchor = null;
+    tetherLength = 0;
+    tetherTension = 0;
     resetToStart(false);
 
     titleScreen.classList.remove("is-active");
@@ -361,6 +385,9 @@
   function returnToTitle() {
     sound.playClick();
     mode = "title";
+    attachedAnchor = null;
+    tetherLength = 0;
+    tetherTension = 0;
     keys.left = false;
     keys.right = false;
     keys.jumpHeld = false;
@@ -395,8 +422,67 @@
     syncPlayerHUD();
   }
 
+  function attachTether(anchor) {
+    if (!anchor) return;
+    attachedAnchor = anchor;
+    const dx = player.x - anchor.x;
+    const dy = player.y - player.h * 0.52 - anchor.y;
+    const dist = Math.hypot(dx, dy);
+    tetherLength = Math.max(66 * scale, Math.min(anchor.range, dist));
+    tetherTension = 0.25;
+
+    spawnBurstParticles(anchor.x, anchor.y, dx || 0, dy || 1, 10, "56, 189, 248", 35, 110);
+    spawnBurstParticles(player.x - player.facing * 6 * scale, player.y - player.h * 0.56 * scale, -dx || 0, -dy || -1, 6, "251, 191, 36", 25, 80);
+    rings.push({
+      x: anchor.x,
+      y: anchor.y,
+      radius: 8,
+      maxRadius: 42,
+      alpha: 0.9,
+      color: "52, 211, 153",
+    });
+
+    sound.playTether(true);
+    syncPlayerHUD();
+  }
+
+  function detachTether(playAudio = true) {
+    if (!attachedAnchor) return;
+    const a = attachedAnchor;
+    attachedAnchor = null;
+    tetherLength = 0;
+    tetherTension = 0;
+
+    spawnBurstParticles(a.x, a.y, player.x - a.x, player.y - a.y, 7, "148, 163, 184", 25, 80);
+    rings.push({
+      x: a.x,
+      y: a.y,
+      radius: 10,
+      maxRadius: 34,
+      alpha: 0.65,
+      color: "125, 211, 252",
+    });
+
+    if (playAudio) {
+      sound.playTether(false);
+    }
+    syncPlayerHUD();
+  }
+
+  function toggleTether() {
+    if (mode !== "playing") return;
+    if (attachedAnchor) {
+      detachTether(true);
+    } else if (nearestAnchor) {
+      attachTether(nearestAnchor);
+    }
+  }
+
   function triggerLaunch(targetX = null, targetY = null) {
     if (mode !== "playing" || !player.launchReady) return;
+    if (attachedAnchor) {
+      detachTether(false);
+    }
 
     let dirX = 0;
     let dirY = -1;
@@ -556,6 +642,10 @@
       if (!event.repeat) {
         triggerLaunch();
       }
+    } else if (event.key === "e" || event.key === "E") {
+      if (!event.repeat) {
+        toggleTether();
+      }
     } else if (event.key === "r" || event.key === "R") {
       resetToStart(true);
     }
@@ -651,8 +741,54 @@
     const prevGrounded = player.grounded;
 
     player.vy = Math.min(820 * scale, player.vy + gravity * dt);
+
+    // Extra tangential swing thrust when tethered and airborne
+    if (attachedAnchor && !player.grounded && moveInput !== 0) {
+      const rx = player.x - attachedAnchor.x;
+      const ry = player.y - player.h * 0.52 - attachedAnchor.y;
+      const rdist = Math.hypot(rx, ry) || 1;
+      const tx = -ry / rdist;
+      const ty = rx / rdist;
+      // Orient tangent to match left/right input cleanly along bottom arc
+      const swingDir = tx >= 0 ? moveInput : -moveInput;
+      player.vx += tx * swingDir * 240 * scale * dt;
+      player.vy += ty * swingDir * 240 * scale * dt;
+    }
+
     player.x += player.vx * dt;
     player.y += player.vy * dt;
+
+    // Enforce taut tether cable constraint (pendulum swing)
+    if (attachedAnchor) {
+      const bodyOffsetY = player.h * 0.52;
+      const dx = player.x - attachedAnchor.x;
+      const dy = player.y - bodyOffsetY - attachedAnchor.y;
+      const dist = Math.hypot(dx, dy) || 1;
+
+      if (dist >= tetherLength) {
+        const nx = dx / dist;
+        const ny = dy / dist;
+        player.x = attachedAnchor.x + nx * tetherLength;
+        player.y = attachedAnchor.y + ny * tetherLength + bodyOffsetY;
+
+        const radialVel = player.vx * nx + player.vy * ny;
+        if (radialVel > 0) {
+          player.vx -= radialVel * nx;
+          player.vy -= radialVel * ny;
+          const load = Math.min(1, radialVel / (280 * scale));
+          tetherTension += (Math.max(0.35, load) - tetherTension) * Math.min(1, dt * 14);
+        } else {
+          tetherTension += (0.28 - tetherTension) * Math.min(1, dt * 8);
+        }
+        // Subtle swing damping keeps pendulum motion smooth and controllable
+        player.vx *= Math.pow(0.996, dt * 60);
+        player.vy *= Math.pow(0.996, dt * 60);
+      } else {
+        tetherTension += (0 - tetherTension) * Math.min(1, dt * 10);
+      }
+    } else {
+      tetherTension = 0;
+    }
 
     // Gentle side boundaries so the astronaut stays visible in the orbital arena
     const margin = 18;
@@ -702,6 +838,9 @@
 
     // Respawn on last safe platform if astronaut drifts off below the viewport
     if (player.y > height + 95) {
+      attachedAnchor = null;
+      tetherLength = 0;
+      tetherTension = 0;
       placePlayerOnPlatform(findPlatform(checkpointId), true);
     }
 
@@ -743,21 +882,24 @@
       closest.isNearest = true;
     }
 
-    nearestAnchor = closest;
+    nearestAnchor = attachedAnchor ? null : closest;
 
-    if (closest && closest.id !== lastLockedAnchorId && anchorLockCooldown <= 0) {
+    if (!attachedAnchor && closest && closest.id !== lastLockedAnchorId && anchorLockCooldown <= 0) {
       sound.playAnchorLock();
       anchorLockCooldown = 0.22;
     }
-    lastLockedAnchorId = closest ? closest.id : null;
+    lastLockedAnchorId = !attachedAnchor && closest ? closest.id : null;
 
     const lerpRate = Math.min(1, dt * 11);
     for (let i = 0; i < anchors.length; i++) {
       const a = anchors[i];
-      const targetHighlight = a.isNearest ? 1 : 0;
-      const targetNear = a.inRange ? 1 : 0;
+      const isAttached = attachedAnchor && attachedAnchor.id === a.id;
+      const targetHighlight = isAttached || (!attachedAnchor && a.isNearest) ? 1 : 0;
+      const targetNear = !attachedAnchor && a.inRange ? 1 : 0;
+      const targetAttach = isAttached ? 1 : 0;
       a.highlight += (targetHighlight - a.highlight) * lerpRate;
       a.nearGlow += (targetNear - a.nearGlow) * lerpRate;
+      a.attachGlow += (targetAttach - a.attachGlow) * lerpRate;
     }
   }
 
@@ -1021,8 +1163,8 @@
 
     ctx.save();
 
-    // First draw the soft tether link guide line behind the anchor & astronaut
-    if (nearestAnchor && nearestAnchor.highlight > 0.05) {
+    // First draw the soft tether link guide line when near an unattached anchor
+    if (!attachedAnchor && nearestAnchor && nearestAnchor.highlight > 0.05) {
       const a = nearestAnchor;
       const h = a.highlight;
       const pulse = 0.65 + 0.35 * Math.sin(time * 5.2);
@@ -1091,13 +1233,16 @@
         ctx.stroke();
       }
 
-      // Rotating segmented targeting reticle when highlighted
+      // Rotating segmented targeting reticle when highlighted or attached
       if (h > 0.04) {
         ctx.save();
         ctx.translate(ax, ay);
-        ctx.rotate(time * 1.15);
+        ctx.rotate(time * (a.attachGlow > 0.4 ? -0.85 : 1.15));
         const reticleR = (21 + (1 - h) * 8 + 2.5 * pulse) * scale;
-        ctx.strokeStyle = `rgba(251, 191, 36, ${(0.9 * h).toFixed(3)})`;
+        ctx.strokeStyle =
+          a.attachGlow > 0.4
+            ? `rgba(52, 211, 153, ${(0.92 * h).toFixed(3)})`
+            : `rgba(251, 191, 36, ${(0.9 * h).toFixed(3)})`;
         ctx.lineWidth = 2.1;
         ctx.lineCap = "round";
         for (let seg = 0; seg < 4; seg++) {
@@ -1110,7 +1255,10 @@
         ctx.restore();
 
         // Inner crisp cyan highlight ring
-        ctx.strokeStyle = `rgba(186, 230, 253, ${(0.75 * h).toFixed(3)})`;
+        ctx.strokeStyle =
+          a.attachGlow > 0.4
+            ? `rgba(167, 243, 208, ${(0.85 * h).toFixed(3)})`
+            : `rgba(186, 230, 253, ${(0.75 * h).toFixed(3)})`;
         ctx.lineWidth = 1.5;
         ctx.beginPath();
         ctx.arc(ax, ay, 15.5 * scale, 0, Math.PI * 2);
@@ -1165,10 +1313,11 @@
         ctx.fill();
       }
 
-      // Floating "TETHER READY" cue when highlighted
+      // Floating cue pill above highlighted or attached anchor
       if (h > 0.12) {
+        const isAttached = a.attachGlow > 0.4;
         const tagY = ay - (34 + h * 4) * scale;
-        const text = "TETHER READY";
+        const text = isAttached ? "[E] DETACH" : "[E] ATTACH";
         ctx.font = "700 10px \"Cascadia Code\", Consolas, ui-monospace, monospace";
         const tw = ctx.measureText(text).width;
         const padX = 8;
@@ -1176,15 +1325,17 @@
         const boxH = 19;
 
         ctx.globalAlpha = h;
-        ctx.fillStyle = "rgba(7, 16, 33, 0.88)";
-        ctx.strokeStyle = "rgba(251, 191, 36, 0.72)";
+        ctx.fillStyle = "rgba(7, 16, 33, 0.9)";
+        ctx.strokeStyle = isAttached
+          ? "rgba(52, 211, 153, 0.85)"
+          : "rgba(251, 191, 36, 0.78)";
         ctx.lineWidth = 1.2;
         ctx.beginPath();
         ctx.roundRect(ax - boxW / 2, tagY - boxH / 2, boxW, boxH, 999);
         ctx.fill();
         ctx.stroke();
 
-        ctx.fillStyle = "#fef3c7";
+        ctx.fillStyle = isAttached ? "#a7f3d0" : "#fef3c7";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.fillText(text, ax, tagY + 0.5);
@@ -1195,8 +1346,84 @@
     ctx.restore();
   }
 
+  function drawTetherCable(time) {
+    if (!attachedAnchor) return;
+
+    const a = attachedAnchor;
+    const ax = a.x;
+    const ay = a.y + Math.sin(time * 1.8 + a.phase) * 2.2;
+    const bx = player.x - player.facing * 7 * scale;
+    const by = player.y - player.h * 0.56 * scale;
+
+    const dist = Math.hypot(bx - ax, by - ay);
+    const slack = Math.max(0, tetherLength - dist);
+    const sag = Math.min(34 * scale, slack * 0.45 * (1 - tetherTension * 0.85));
+
+    const ctrlX = (ax + bx) * 0.5;
+    const ctrlY = (ay + by) * 0.5 + sag;
+
+    ctx.save();
+
+    // Soft outer glowing cable sheath
+    ctx.strokeStyle =
+      tetherTension > 0.45
+        ? `rgba(245, 158, 11, ${(0.22 + tetherTension * 0.16).toFixed(3)})`
+        : "rgba(56, 189, 248, 0.24)";
+    ctx.lineWidth = 7.5 + tetherTension * 2.2;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(ax, ay);
+    ctx.quadraticCurveTo(ctrlX, ctrlY, bx, by);
+    ctx.stroke();
+
+    // Solid braided tether cable body
+    const cableGrad = ctx.createLinearGradient(ax, ay, bx, by);
+    cableGrad.addColorStop(0, "#34d399");
+    cableGrad.addColorStop(0.35, "#38bdf8");
+    cableGrad.addColorStop(0.7, "#e0f2fe");
+    cableGrad.addColorStop(1, tetherTension > 0.4 ? "#fbbf24" : "#f59e0b");
+
+    ctx.strokeStyle = cableGrad;
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.moveTo(ax, ay);
+    ctx.quadraticCurveTo(ctrlX, ctrlY, bx, by);
+    ctx.stroke();
+
+    // Subtle moving energy pulse beads along the cable
+    const beadCount = 3;
+    for (let i = 0; i < beadCount; i++) {
+      const t = (time * 0.72 + i / beadCount) % 1;
+      const inv = 1 - t;
+      const px = inv * inv * ax + 2 * inv * t * ctrlX + t * t * bx;
+      const py = inv * inv * ay + 2 * inv * t * ctrlY + t * t * by;
+
+      ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
+      ctx.beginPath();
+      ctx.arc(px, py, 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Crisp metal clasp rings at anchor and astronaut backpack
+    ctx.fillStyle = "#0b1528";
+    ctx.strokeStyle = "#34d399";
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(ax, ay, 4.4 * scale, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = "#fbbf24";
+    ctx.beginPath();
+    ctx.arc(bx, by, 3.6 * scale, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
   function drawLaunchPreview() {
-    if (!pointer.active || !player.launchReady) return;
+    if (attachedAnchor || !pointer.active || !player.launchReady) return;
 
     const ox = player.x;
     const oy = player.y - player.h * 0.5;
@@ -1419,6 +1646,7 @@
       drawLaunchPreview();
       drawAnchors(time);
       drawPlatforms(time);
+      drawTetherCable(time);
       drawEffects();
       drawAstronaut(time);
     }
