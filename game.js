@@ -18,10 +18,12 @@
   const btnReset = document.getElementById("btn-reset");
   const btnResume = document.getElementById("btn-resume");
   const btnPauseRestart = document.getElementById("btn-pause-restart");
+  const btnPauseMute = document.getElementById("btn-pause-mute");
   const btnPauseMenu = document.getElementById("btn-pause-menu");
   const pauseModal = document.getElementById("pause-modal");
   const pauseTitle = document.getElementById("pause-title");
   const pauseStats = document.getElementById("pause-stats");
+  const pauseSoundLabel = document.getElementById("pause-sound-label");
   const btnReplayLevel = document.getElementById("btn-replay-level");
   const btnNextLevel = document.getElementById("btn-next-level");
   const btnSelectL1 = document.getElementById("btn-select-l1");
@@ -34,6 +36,8 @@
 
   const soundIconOn = document.getElementById("sound-icon-on");
   const soundIconOff = document.getElementById("sound-icon-off");
+  const hudSoundIconOn = document.getElementById("hud-sound-icon-on");
+  const hudSoundIconOff = document.getElementById("hud-sound-icon-off");
   const soundLabel = document.getElementById("sound-label");
   const hudSoundLabel = document.getElementById("hud-sound-label");
   const hudLevelEl = document.getElementById("hud-level");
@@ -1126,12 +1130,24 @@
 
   function syncSoundUI() {
     const enabled = sound.isEnabled();
+    const labelText = enabled ? "Sound: On" : "Muted";
+    const ariaText = enabled ? "Mute sound" : "Unmute sound";
+
     btnSound.setAttribute("aria-pressed", String(enabled));
+    btnSound.setAttribute("aria-label", ariaText);
     btnHudSound.setAttribute("aria-pressed", String(enabled));
+    btnHudSound.setAttribute("aria-label", ariaText);
+    btnPauseMute.setAttribute("aria-pressed", String(enabled));
+    btnPauseMute.setAttribute("aria-label", ariaText);
+
     soundIconOn.classList.toggle("is-hidden", !enabled);
     soundIconOff.classList.toggle("is-hidden", enabled);
-    soundLabel.textContent = enabled ? "Sound: On" : "Sound: Off";
-    hudSoundLabel.textContent = enabled ? "Sound: On" : "Sound: Off";
+    hudSoundIconOn.classList.toggle("is-hidden", !enabled);
+    hudSoundIconOff.classList.toggle("is-hidden", enabled);
+
+    soundLabel.textContent = labelText;
+    hudSoundLabel.textContent = labelText;
+    pauseSoundLabel.textContent = labelText;
   }
 
   function markObjective(key, toastText) {
@@ -1747,6 +1763,10 @@
     resetToStart(true);
     btnPauseRestart.blur();
   });
+  btnPauseMute.addEventListener("click", () => {
+    sound.toggle();
+    syncSoundUI();
+  });
   btnPauseMenu.addEventListener("click", () => {
     returnToTitle();
   });
@@ -1771,6 +1791,7 @@
     btnReset,
     btnResume,
     btnPauseRestart,
+    btnPauseMute,
     btnPauseMenu,
     btnReplayLevel,
     btnNextLevel,
@@ -1827,6 +1848,14 @@
         closeInstructions();
       } else if (mode === "playing") {
         togglePause();
+      }
+      return;
+    }
+
+    if (event.key === "m" || event.key === "M") {
+      if (!event.repeat) {
+        sound.toggle();
+        syncSoundUI();
       }
       return;
     }

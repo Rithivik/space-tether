@@ -169,9 +169,14 @@
 
     playTether(attached) {
       if (attached) {
-        this._playTone({ freqStart: 320, freqEnd: 740, duration: 0.12, type: "triangle", volume: 0.14 });
+        // Tactile magnetic latch clack + bright lock confirmation ping
+        this._playTone({ freqStart: 190, freqEnd: 110, duration: 0.055, type: "square", volume: 0.07, delay: 0 });
+        this._playTone({ freqStart: 360, freqEnd: 780, duration: 0.11, type: "triangle", volume: 0.14, delay: 0.015 });
+        this._playTone({ freqStart: 880, freqEnd: 1120, duration: 0.09, type: "sine", volume: 0.08, delay: 0.065 });
       } else {
-        this._playTone({ freqStart: 520, freqEnd: 240, duration: 0.11, type: "sine", volume: 0.12 });
+        // Clean unlatch pop + gentle downward release chirp
+        this._playTone({ freqStart: 560, freqEnd: 240, duration: 0.11, type: "triangle", volume: 0.12, delay: 0 });
+        this._playTone({ freqStart: 320, freqEnd: 165, duration: 0.085, type: "sine", volume: 0.08, delay: 0.03 });
       }
     }
 
@@ -221,14 +226,19 @@
     }
 
     playPickup() {
-      this._playTone({ freqStart: 523.25, freqEnd: 659.25, duration: 0.09, type: "triangle", volume: 0.13, delay: 0 });
-      this._playTone({ freqStart: 783.99, freqEnd: 1046.5, duration: 0.16, type: "sine", volume: 0.12, delay: 0.065 });
+      // Sparkling two-step collectible chime
+      this._playTone({ freqStart: 523.25, freqEnd: 659.25, duration: 0.085, type: "triangle", volume: 0.13, delay: 0 });
+      this._playTone({ freqStart: 783.99, freqEnd: 1046.5, duration: 0.16, type: "sine", volume: 0.13, delay: 0.06 });
+      this._playTone({ freqStart: 1318.5, freqEnd: 1568, duration: 0.14, type: "sine", volume: 0.07, delay: 0.11 });
     }
 
     playLevelClear() {
-      this._playTone({ freqStart: 523.25, freqEnd: 523.25, duration: 0.12, type: "triangle", volume: 0.14, delay: 0 });
-      this._playTone({ freqStart: 659.25, freqEnd: 659.25, duration: 0.12, type: "triangle", volume: 0.14, delay: 0.1 });
-      this._playTone({ freqStart: 783.99, freqEnd: 1046.5, duration: 0.28, type: "sine", volume: 0.15, delay: 0.2 });
+      // Warm ascending mission-complete fanfare with soft harmonic shimmer
+      this._playTone({ freqStart: 523.25, freqEnd: 523.25, duration: 0.13, type: "triangle", volume: 0.14, delay: 0 });
+      this._playTone({ freqStart: 659.25, freqEnd: 659.25, duration: 0.13, type: "triangle", volume: 0.14, delay: 0.11 });
+      this._playTone({ freqStart: 783.99, freqEnd: 783.99, duration: 0.14, type: "triangle", volume: 0.14, delay: 0.22 });
+      this._playTone({ freqStart: 1046.5, freqEnd: 1046.5, duration: 0.36, type: "sine", volume: 0.16, delay: 0.33 });
+      this._playTone({ freqStart: 523.25, freqEnd: 523.25, duration: 0.38, type: "sine", volume: 0.08, delay: 0.33 });
     }
 
     playCheckpoint() {
@@ -237,8 +247,10 @@
     }
 
     playHit() {
-      this._playTone({ freqStart: 150, freqEnd: 54, duration: 0.22, type: "sawtooth", volume: 0.14, delay: 0 });
-      this._playTone({ freqStart: 95, freqEnd: 42, duration: 0.2, type: "triangle", volume: 0.16, delay: 0.03 });
+      // Distinct shield-impact thud + electric buzz crackle
+      this._playTone({ freqStart: 170, freqEnd: 52, duration: 0.22, type: "sawtooth", volume: 0.14, delay: 0 });
+      this._playTone({ freqStart: 110, freqEnd: 40, duration: 0.2, type: "triangle", volume: 0.16, delay: 0.025 });
+      this._playTone({ freqStart: 460, freqEnd: 190, duration: 0.09, type: "square", volume: 0.06, delay: 0 });
     }
 
     playRepair() {
