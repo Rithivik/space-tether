@@ -208,7 +208,8 @@
 
     <!-- ACTIVE GAME VIEW (entered when clicking Play) -->
     <section id="game-screen" class="screen screen--game" aria-label="Space Tether Game View" hidden>
-      <header class="hud" aria-label="Mission HUD">
+      <div class="hud-top-stack">
+        <header class="hud" aria-label="Mission HUD">
         <div class="hud__left">
           <button id="btn-back" class="hud__btn" type="button">
             <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
@@ -219,13 +220,13 @@
 
           <div class="hud__mission" aria-live="polite">
             <div class="hud__mission-top">
-              <span id="hud-level" class="hud__level-badge">Level 1</span>
+              <span id="hud-level" class="hud__level-badge">Level 1 · Training Orbit</span>
               <span id="hud-status-pill" class="hud__mini-status">
                 <span id="status-dot" class="status-dot" aria-hidden="true"></span>
                 <span id="hud-status-label">Thruster Ready</span>
               </span>
             </div>
-            <div id="hud-objective" class="hud__objective">Collect rescue kits (0/3)</div>
+            <div id="hud-objective" class="hud__objective">Move right to begin training</div>
           </div>
         </div>
 
@@ -264,14 +265,38 @@
         </div>
       </header>
 
-      <!-- Lightweight non-blocking banner shown when all rescue items are collected & OUTPOST is reached -->
+      <!-- Compact progressive training checklist for Level 1: Training Orbit -->
+      <nav id="training-bar" class="training-bar" aria-label="Training steps">
+        <span id="step-move" class="training-step is-active">
+          <span class="training-step__check" aria-hidden="true">1</span>
+          <span>Move <kbd>A/D</kbd></span>
+        </span>
+        <span class="training-sep" aria-hidden="true">&rsaquo;</span>
+        <span id="step-attach" class="training-step">
+          <span class="training-step__check" aria-hidden="true">2</span>
+          <span>Attach <kbd>E</kbd></span>
+        </span>
+        <span class="training-sep" aria-hidden="true">&rsaquo;</span>
+        <span id="step-reel" class="training-step">
+          <span class="training-step__check" aria-hidden="true">3</span>
+          <span>Reel <kbd>W/S</kbd></span>
+        </span>
+        <span class="training-sep" aria-hidden="true">&rsaquo;</span>
+        <span id="step-land" class="training-step">
+          <span class="training-step__check" aria-hidden="true">4</span>
+          <span>Safe Landing</span>
+        </span>
+      </nav>
+      </div>
+
+      <!-- Lightweight non-blocking banner shown when Training Orbit is completed -->
       <div id="level-complete-banner" class="level-banner" role="status" aria-live="polite" hidden>
         <div class="level-banner__content">
-          <span class="level-banner__badge">Mission Complete</span>
-          <span id="level-banner-title" class="level-banner__title">Level 1 Cleared</span>
-          <span class="level-banner__sub">All rescue kits secured &amp; delivered to Outpost.</span>
+          <span class="level-banner__badge">Training Complete</span>
+          <span id="level-banner-title" class="level-banner__title">Level 1: Training Orbit Cleared</span>
+          <span class="level-banner__sub">Movement, tether attach, reeling &amp; safe landing mastered.</span>
         </div>
-        <button id="btn-replay-level" class="btn btn--primary btn--compact" type="button">Play Again</button>
+        <button id="btn-replay-level" class="btn btn--primary btn--compact" type="button">Replay</button>
       </div>
 
       <div class="game-hint">

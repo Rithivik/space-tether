@@ -31,6 +31,10 @@
   const o2Value = document.getElementById("o2-value");
   const rescueChip = document.getElementById("rescue-chip");
   const rescueCountEl = document.getElementById("rescue-count");
+  const stepMoveEl = document.getElementById("step-move");
+  const stepAttachEl = document.getElementById("step-attach");
+  const stepReelEl = document.getElementById("step-reel");
+  const stepLandEl = document.getElementById("step-land");
   const levelBanner = document.getElementById("level-complete-banner");
   const levelBannerTitle = document.getElementById("level-banner-title");
   const playerStateLabel = document.getElementById("player-state-label");
@@ -68,32 +72,35 @@
     jumpHeld: false,
   };
 
-  // Safe platform layout (normalized positions keep levels balanced on any screen)
+  // Level 1: Training Orbit — simple, clean left-to-right onboarding layout
+  const LEVEL_NAME = "Level 1 · Training Orbit";
   const PLATFORM_LAYOUT = [
-    { id: "start", cx: 0.14, cy: 0.78, w: 0.17, h: 18, label: "LAUNCH" },
-    { id: "relay", cx: 0.36, cy: 0.68, w: 0.14, h: 16, label: "DECK A" },
-    { id: "bridge", cx: 0.56, cy: 0.77, w: 0.135, h: 16, label: "BRIDGE" },
-    { id: "beacon", cx: 0.77, cy: 0.63, w: 0.14, h: 16, label: "DECK B" },
-    { id: "terrace", cx: 0.5, cy: 0.47, w: 0.15, h: 16, label: "HUB" },
-    { id: "station", cx: 0.23, cy: 0.39, w: 0.155, h: 18, label: "BAY" },
-    { id: "summit", cx: 0.8, cy: 0.35, w: 0.16, h: 18, label: "OUTPOST" },
+    { id: "start", cx: 0.16, cy: 0.72, w: 0.22, h: 20, label: "LAUNCH" },
+    { id: "walkway", cx: 0.43, cy: 0.67, w: 0.17, h: 18, label: "WALKWAY" },
+    { id: "landing", cx: 0.82, cy: 0.64, w: 0.22, h: 20, label: "LANDING" },
   ];
 
-  // Tether anchor layout positioned in the gaps between safe platforms
+  // Tether anchors: T-01 spans the main gap; T-02 gives an early optional latch point
   const ANCHOR_LAYOUT = [
-    { id: "a1", cx: 0.25, cy: 0.56, label: "A-01" },
-    { id: "a2", cx: 0.46, cy: 0.58, label: "A-02" },
-    { id: "a3", cx: 0.66, cy: 0.55, label: "A-03" },
-    { id: "a4", cx: 0.36, cy: 0.31, label: "A-04" },
-    { id: "a5", cx: 0.65, cy: 0.28, label: "A-05" },
+    { id: "t2", cx: 0.30, cy: 0.45, label: "T-02" },
+    { id: "t1", cx: 0.62, cy: 0.46, label: "T-01" },
   ];
 
-  // Rescue items to collect across the level
+  // Rescue items placed naturally along the guided lesson path
   const RESCUE_LAYOUT = [
-    { id: "r1", cx: 0.36, cy: 0.61 },
-    { id: "r2", cx: 0.66, cy: 0.64 },
-    { id: "r3", cx: 0.23, cy: 0.32 },
+    { id: "r1", cx: 0.43, cy: 0.58 },
+    { id: "r2", cx: 0.62, cy: 0.62 },
+    { id: "r3", cx: 0.82, cy: 0.55 },
   ];
+
+  const training = {
+    moved: false,
+    attached: false,
+    reeled: false,
+    landed: false,
+    moveDistance: 0,
+    reelDistance: 0,
+  };
 
   const currentLevel = 1;
   let oxygen = 100;
@@ -176,7 +183,7 @@
   }
 
   function buildAnchors() {
-    const range = Math.round(188 * scale);
+    const range = Math.round(212 * scale);
     const prevById = new Map(anchors.map((a) => [a.id, a]));
     const attachedId = attachedAnchor ? attachedAnchor.id : null;
     anchors = ANCHOR_LAYOUT.map((def, idx) => {
@@ -273,6 +280,12 @@
     releaseFlashTimer = 0;
     oxygen = 100;
     levelComplete = false;
+    training.moved = false;
+    training.attached = false;
+    training.reeled = false;
+    training.landed = false;
+    training.moveDistance = 0;
+    training.reelDistance = 0;
     rescueItems = [];
     buildRescueItems();
     levelBanner.hidden = true;
@@ -385,24 +398,71 @@
     hudSoundLabel.textContent = enabled ? "Sound: On" : "Sound: Off";
   }
 
+  function markTrainingStep(stepKey, toastText) {
+    if (training[stepKey]) return;
+    training[stepKey] = true;
+    floatingTexts.push({
+      x: player.x,
+      y: player.y - player.h - 24,
+      text: toastText,
+      color: "#6ee7b7",
+      life: 0,
+      maxLife: 1.35,
+    });
+    if (stepKey !== "landed") {
+      sound.playPickup();
+    }
+  }
+
+  function updateStepChip(el, done, active, numLabel) {
+    el.classList.toggle("is-done", done);
+    el.classList.toggle("is-active", !done && active);
+    const badge = el.querySelector(".training-step__check");
+    if (badge) {
+      badge.textContent = done ? "✓" : numLabel;
+    }
+  }
+
   function syncPlayerHUD() {
     const collected = countCollectedRescues();
     const total = rescueItems.length || RESCUE_LAYOUT.length;
     const allCollected = collected >= total;
 
-    hudLevelEl.textContent = `Level ${currentLevel}`;
+    hudLevelEl.textContent = LEVEL_NAME;
     rescueCountEl.textContent = `${collected} / ${total}`;
     rescueChip.classList.toggle("is-complete", allCollected);
 
+    // Update progressive training checklist chips
+    const moveActive = !training.moved;
+    const attachActive = training.moved && !training.attached;
+    const reelActive = training.attached && !training.reeled;
+    const landActive = training.reeled && !training.landed;
+    updateStepChip(stepMoveEl, training.moved, moveActive, "1");
+    updateStepChip(stepAttachEl, training.attached, attachActive, "2");
+    updateStepChip(stepReelEl, training.reeled, reelActive, "3");
+    updateStepChip(stepLandEl, training.landed, landActive, "4");
+
     if (levelComplete) {
-      hudObjectiveEl.textContent = "Level complete!";
+      hudObjectiveEl.textContent = "Training Orbit complete!";
       hudObjectiveEl.classList.add("is-ready");
-    } else if (allCollected) {
-      hudObjectiveEl.textContent = "Reach the OUTPOST pad!";
-      hudObjectiveEl.classList.add("is-ready");
-    } else {
-      hudObjectiveEl.textContent = `Collect rescue kits (${collected}/${total})`;
+    } else if (!training.moved) {
+      hudObjectiveEl.textContent = "Step 1: Move right across LAUNCH (A/D)";
       hudObjectiveEl.classList.remove("is-ready");
+    } else if (!training.attached) {
+      hudObjectiveEl.textContent = "Step 2: Approach anchor & press E to attach";
+      hudObjectiveEl.classList.remove("is-ready");
+    } else if (!training.reeled) {
+      hudObjectiveEl.textContent = "Step 3: Hold W / S (or wheel) to reel cable";
+      hudObjectiveEl.classList.remove("is-ready");
+    } else if (!training.landed) {
+      hudObjectiveEl.textContent = "Step 4: Swing or release onto LANDING pad";
+      hudObjectiveEl.classList.add("is-ready");
+    } else if (!allCollected) {
+      hudObjectiveEl.textContent = `Collect remaining rescue kits (${collected}/${total})`;
+      hudObjectiveEl.classList.remove("is-ready");
+    } else {
+      hudObjectiveEl.textContent = "Training complete!";
+      hudObjectiveEl.classList.add("is-ready");
     }
 
     const o2Rounded = Math.max(0, Math.min(100, Math.round(oxygen)));
@@ -600,6 +660,7 @@
     });
 
     sound.playTether(true);
+    markTrainingStep("attached", "✓ TETHER ATTACHED");
     syncPlayerHUD();
   }
 
@@ -996,6 +1057,14 @@
       const prevLength = tetherLength;
       tetherLength = Math.max(bounds.min, Math.min(bounds.max, tetherLength + reelVelocity * dt));
 
+      const lengthDelta = Math.abs(tetherLength - prevLength);
+      if (lengthDelta > 0.25) {
+        training.reelDistance += lengthDelta;
+        if (!training.reeled && training.reelDistance >= 14 * scale) {
+          markTrainingStep("reeled", "✓ CABLE REELED");
+        }
+      }
+
       // Zero reelVelocity cleanly when hitting cable min/max stop
       if (tetherLength === bounds.min && reelVelocity < 0) reelVelocity = 0;
       if (tetherLength === bounds.max && reelVelocity > 0) reelVelocity = 0;
@@ -1037,6 +1106,13 @@
 
     player.x += player.vx * dt;
     player.y += player.vy * dt;
+
+    if (!training.moved && Math.abs(player.vx) > 20) {
+      training.moveDistance += Math.abs(player.vx) * dt;
+      if (training.moveDistance >= 34 * scale) {
+        markTrainingStep("moved", "✓ MOVEMENT");
+      }
+    }
 
     // Enforce taut tether cable constraint (pendulum swing + smooth reeling)
     if (attachedAnchor) {
@@ -1187,28 +1263,32 @@
       placePlayerOnPlatform(findPlatform(checkpointId), true);
     }
 
-    // Complete the level when all rescue items are collected and astronaut lands on OUTPOST
+    // Complete Level 1: Training Orbit upon landing safely on the LANDING pad
     if (
       !levelComplete &&
       player.grounded &&
-      player.currentPlatformId === "summit" &&
-      countCollectedRescues() >= rescueItems.length
+      player.currentPlatformId === "landing"
     ) {
-      levelComplete = true;
-      oxygen = 100;
-      levelBannerTitle.textContent = `Level ${currentLevel} Cleared`;
-      levelBanner.hidden = false;
-      rings.push({
-        x: player.x,
-        y: player.y - player.h * 0.5,
-        radius: 12,
-        maxRadius: 96,
-        alpha: 0.95,
-        color: "52, 211, 153",
-      });
-      spawnBurstParticles(player.x, player.y - player.h * 0.5, 0, -1, 22, "52, 211, 153", 55, 190);
-      spawnBurstParticles(player.x, player.y - player.h * 0.5, 0, -1, 14, "251, 191, 36", 45, 160);
-      sound.playLevelClear();
+      if (!training.landed) {
+        markTrainingStep("landed", "✓ SAFE LANDING");
+      }
+      if (training.attached && training.reeled && training.moved) {
+        levelComplete = true;
+        oxygen = 100;
+        levelBannerTitle.textContent = `Level ${currentLevel}: Training Orbit Cleared`;
+        levelBanner.hidden = false;
+        rings.push({
+          x: player.x,
+          y: player.y - player.h * 0.5,
+          radius: 12,
+          maxRadius: 96,
+          alpha: 0.95,
+          color: "52, 211, 153",
+        });
+        spawnBurstParticles(player.x, player.y - player.h * 0.5, 0, -1, 22, "52, 211, 153", 55, 190);
+        spawnBurstParticles(player.x, player.y - player.h * 0.5, 0, -1, 14, "251, 191, 36", 45, 160);
+        sound.playLevelClear();
+      }
     }
 
     // Smooth walk cycle & squash/stretch recovery
@@ -1272,15 +1352,15 @@
 
   function updateOxygen(dt) {
     if (levelComplete) return;
-    if (player.grounded && player.currentPlatformId === "start") {
-      // Safe launch bay slowly refills oxygen
-      oxygen = Math.min(100, oxygen + 24 * dt);
+    if (player.grounded && (player.currentPlatformId === "start" || player.currentPlatformId === "landing")) {
+      // Safe training bays gently refill oxygen
+      oxygen = Math.min(100, oxygen + 26 * dt);
     } else if (player.grounded) {
-      // Slower drain while resting on any safe platform
-      oxygen = Math.max(0, oxygen - 0.85 * dt);
+      // Very calm drain while resting on WALKWAY
+      oxygen = Math.max(0, oxygen - 0.45 * dt);
     } else {
-      // Steady drain in open space
-      oxygen = Math.max(0, oxygen - 2.2 * dt);
+      // Forgiving training drain rate in open space
+      oxygen = Math.max(0, oxygen - 1.3 * dt);
     }
 
     if (oxygen <= 0) {
@@ -1540,14 +1620,100 @@
     }
   }
 
+  function drawTrainingGuides(time) {
+    const startPlat = findPlatform("start");
+    const walkPlat = findPlatform("walkway");
+    const landPlat = findPlatform("landing");
+    const mainAnchor = anchors.find((a) => a.id === "t1");
+    const bob = Math.sin(time * 2.8) * 3.5;
+
+    ctx.save();
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+
+    function drawGuidePill(x, y, text, borderColor, textColor) {
+      ctx.font = "700 10.5px \"Cascadia Code\", Consolas, ui-monospace, monospace";
+      const tw = ctx.measureText(text).width;
+      const boxW = tw + 18;
+      const boxH = 22;
+      ctx.fillStyle = "rgba(6, 14, 30, 0.82)";
+      ctx.strokeStyle = borderColor;
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.roundRect(x - boxW / 2, y - boxH / 2, boxW, boxH, 999);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = textColor;
+      ctx.fillText(text, x, y + 0.5);
+    }
+
+    // 1. Movement cue above LAUNCH
+    if (startPlat && !training.moved) {
+      drawGuidePill(
+        startPlat.x + startPlat.w * 0.5,
+        startPlat.y - 68 * scale + bob,
+        "A / D  OR  ← / →  TO MOVE",
+        "rgba(56, 189, 248, 0.72)",
+        "#bae6fd"
+      );
+    }
+
+    // Gentle jump cue between LAUNCH and WALKWAY once moved, before attaching
+    if (startPlat && walkPlat && training.moved && !training.attached && player.currentPlatformId === "start") {
+      const gx = (startPlat.x + startPlat.w + walkPlat.x) * 0.5;
+      const gy = Math.min(startPlat.y, walkPlat.y) - 36 * scale + bob;
+      drawGuidePill(gx, gy, "SPACE TO HOP  →", "rgba(125, 211, 252, 0.55)", "#e0f2fe");
+    }
+
+    // 2. Attach cue near main anchor T-01 once moved
+    if (mainAnchor && training.moved && !training.attached && !attachedAnchor) {
+      drawGuidePill(
+        mainAnchor.x,
+        mainAnchor.y - 68 * scale + bob,
+        "APPROACH & PRESS [E] TO ATTACH",
+        "rgba(251, 191, 36, 0.78)",
+        "#fef3c7"
+      );
+    }
+
+    // 3. Reel cue while tethered and before completing reel step
+    if (attachedAnchor && !training.reeled) {
+      drawGuidePill(
+        attachedAnchor.x,
+        attachedAnchor.y - 68 * scale + bob,
+        "HOLD [W/S] OR WHEEL TO REEL",
+        "rgba(52, 211, 153, 0.85)",
+        "#a7f3d0"
+      );
+    }
+
+    // 4. Safe Landing beacon above LANDING pad
+    if (landPlat && !levelComplete) {
+      const lx = landPlat.x + landPlat.w * 0.5;
+      const showPrompt = training.attached || training.reeled;
+      if (showPrompt) {
+        drawGuidePill(
+          lx,
+          landPlat.y - 68 * scale + bob,
+          "SAFE LANDING",
+          "rgba(52, 211, 153, 0.82)",
+          "#a7f3d0"
+        );
+      }
+    }
+
+    ctx.restore();
+  }
+
   function drawPlatforms(time) {
-    const allRescuesCollected = rescueItems.length > 0 && countCollectedRescues() >= rescueItems.length;
+    const landReady = !levelComplete && training.reeled;
     ctx.save();
     for (let i = 0; i < platforms.length; i++) {
       const p = platforms[i];
       const isActive = player.currentPlatformId === p.id;
       const isCheckpoint = checkpointId === p.id;
-      const isExitReady = p.id === "summit" && allRescuesCollected && !levelComplete;
+      const isExitReady = p.id === "landing" && landReady;
       const accent = isExitReady ? "#34d399" : isActive ? "#34d399" : isCheckpoint ? "#38bdf8" : "#60a5fa";
       const bevel = 6;
 
@@ -1608,14 +1774,14 @@
           : "rgba(148, 163, 184, 0.65)";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(isExitReady ? "EXTRACT" : p.label, p.x + p.w / 2, p.y + p.h * 0.6);
+      ctx.fillText(isExitReady ? "SAFE LAND" : p.label, p.x + p.w / 2, p.y + p.h * 0.6);
 
-      // Glowing beacon above OUTPOST once all rescue kits are collected
+      // Glowing beacon arrow above LANDING once reel training step is done
       if (isExitReady) {
         const bx = p.x + p.w / 2;
         const by = p.y - 24 - Math.sin(time * 4) * 5;
-        ctx.strokeStyle = "rgba(52, 211, 153, 0.9)";
-        ctx.lineWidth = 2.2;
+        ctx.strokeStyle = "rgba(52, 211, 153, 0.92)";
+        ctx.lineWidth = 2.4;
         ctx.lineCap = "round";
         ctx.lineJoin = "round";
         ctx.beginPath();
@@ -1623,10 +1789,6 @@
         ctx.lineTo(bx, by + 5);
         ctx.lineTo(bx + 8, by - 4);
         ctx.stroke();
-
-        ctx.font = "700 10px \"Cascadia Code\", Consolas, ui-monospace, monospace";
-        ctx.fillStyle = "#a7f3d0";
-        ctx.fillText("EXTRACT", bx, by - 14);
       }
     }
     ctx.restore();
@@ -2284,6 +2446,7 @@
       drawAnchors(time);
       drawPlatforms(time);
       drawRescueItems(time);
+      drawTrainingGuides(time);
       drawSwingTrail();
       drawTetherCable(time);
       drawEffects();
